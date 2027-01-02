@@ -18,7 +18,7 @@ APP_VBASE = 0x10000000
 NOR_APP_OFFSET = 0x24000
 NOR_APP_SIZE = 0x34B000
 # own budget, the NOR app partition has ~964 KiB after app.bin (docs/recon.md); Ember's font is 0x27000 of it
-STUB_MAX = 0x39000
+STUB_MAX = 0x3A000
 STUB_HEADER = struct.Struct("<4sIIIIIII")
 # header version 2 adds the watch face guard's hooks (fw/wp2-stub/src/wfguard.rs)
 STUB_HEADER_V2 = struct.Struct("<4sIIIIIII5I")
@@ -242,6 +242,8 @@ WP3_STUB_HEADER_V4 = struct.Struct("<4sI12I")
 # version 5 adds instant single-click crown response when no double-click shortcut is active (fastcrown.rs)
 WP3_STUB_HEADER_V5 = struct.Struct("<4sI13I")
 WP3_KEY_REPORT_CALL, WP3_STOCK_TIMER_START = 0x10157970, 0x101DBA94
+# version 6 adds the notification text and iOS ANCS hooks (firmwares/fmc/wp3-stub msg.rs)
+WP3_STUB_HEADER_V6 = struct.Struct("<4sI18I")
 # version 0x10 is Ember's (firmwares/ember/wp3-stub main.rs): version 4, then its own nine: view 1's proc, the
 # composer's post, the gesture table's scroll callback, CardList's read of the cards, the proc of a deleted view, the
 # text fonts' open, the picture of a slot's frame, the scroll bar's table (4) and the accent's (4 and the face colors)
@@ -252,10 +254,21 @@ WP3_STUB_HEADER_EMBER_11 = struct.Struct("<4sI22I")
 WP3_STUB_HEADER_EMBER_12 = struct.Struct("<4sI23I")
 # version 0x13 embeds header version 5 (key_report) before Ember's fields
 WP3_STUB_HEADER_EMBER_13 = struct.Struct("<4sI24I")
+# version 0x14 embeds header version 6 (the notification hooks) the same way
+WP3_STUB_HEADER_EMBER_14 = struct.Struct("<4sI29I")
 WP3_HEADERS = {1: WP3_STUB_HEADER, 2: WP3_STUB_HEADER_V2, 3: WP3_STUB_HEADER_V3, 4: WP3_STUB_HEADER_V4,
-               5: WP3_STUB_HEADER_V5,
+               5: WP3_STUB_HEADER_V5, 6: WP3_STUB_HEADER_V6,
                0x10: WP3_STUB_HEADER_EMBER, 0x11: WP3_STUB_HEADER_EMBER_11, 0x12: WP3_STUB_HEADER_EMBER_12,
-               0x13: WP3_STUB_HEADER_EMBER_13}
+               0x13: WP3_STUB_HEADER_EMBER_13, 0x14: WP3_STUB_HEADER_EMBER_14}
+# UTF-8 safe notification copy & iOS ANCS fixes (firmwares/fmc/wp3-stub/src/msg.rs)
+WP3_STOCK_MEMCPY = 0x101DDA9E
+WP3_MSG_BODY_OFF_FIX = (0x100B8080, bytes.fromhex("0b93"), bytes.fromhex("0b96"))
+WP3_MSG_TITLE_COPY_CALL, WP3_MSG_BODY_COPY_CALL = 0x100B8082, 0x100B80CC
+WP3_MSG_BLE_TITLE_LIMIT = (0x100C88F4, bytes.fromhex("3a2b"), bytes.fromhex("fe2b"))
+WP3_MSG_DETAIL_TITLE_WRAP = (0x10060116, bytes.fromhex("4b1c4ff6fe711940"), bytes.fromhex("490000bf00bf00bf"))
+WP3_ANCS_TITLE_COPY_CALL = 0x1003A32C
+WP3_ANCS_REQ_ATTRS_CALL, WP3_STOCK_ANCS_WRITE_CP = 0x1003AB8A, 0x1003AA4C
+WP3_ANCS_DS_NOTIFY_CALL, WP3_STOCK_ANCS_DS_NOTIFY = 0x1003A854, 0x10039398
 WP3_FACE_COLOR = (0x101CF1E0, 0x101CF0EC)  # as FACE_COLOR_CALL
 # Ember's sites (docs/recon.md "Watch 3 Pro: Ember"), as CTRL_*, POST_CALL, SCROLL_BAR and ACCENT_* on the Watch Pro 2
 WP3_CTRL_VIEW, WP3_CTRL_PRESENTER = 1, 0x1005A471
@@ -984,7 +997,7 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
     if magic != b"WP3S" or version not in WP3_HEADERS or len(stub) < WP3_HEADERS[version].size:
         raise ValueError("bad stub header")
     fields = WP3_HEADERS[version].unpack_from(stub)[2:]
-    widget, key_report, ember = None, 0, ()
+    widget, key_report, msg_hooks, ember = None, 0, (), ()
     if version == 1:
         code, view_name, hooks = fields, None, ()
     else:
@@ -992,13 +1005,15 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
         code += hooks
         if version >= 4:
             widget = fields[11]
-        if version == 5 or version >= 0x13:
+        if 5 <= version < 0x10 or version >= 0x13:
             key_report = fields[12]
-            if key_report:
-                code += (key_report,)
+            code += (key_report,)
+        if 6 <= version < 0x10 or version >= 0x14:
+            msg_hooks = fields[13:18]
+            code += msg_hooks
     base = APP_VBASE + WP3_STUB_OFFSET
     if version >= 0x10:
-        ember = fields[13:] if version >= 0x13 else fields[12:]
+        ember = fields[18 if version >= 0x14 else 13 if version >= 0x13 else 12:]
         for at, size in zip(ember[7:], (16, 20)):
             if at % 4 or not base <= at <= base + len(stub) - size:
                 raise ValueError("bad stub header")
@@ -1065,6 +1080,21 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
     if key_report:
         put(out, WP3_KEY_REPORT_CALL, thumb_b_w(WP3_KEY_REPORT_CALL, WP3_STOCK_TIMER_START),
             thumb_b_w(WP3_KEY_REPORT_CALL, key_report & ~1))
+    if msg_hooks:
+        msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify = msg_hooks
+        put(out, *WP3_MSG_BODY_OFF_FIX)
+        put(out, WP3_MSG_TITLE_COPY_CALL, thumb_bl(WP3_MSG_TITLE_COPY_CALL, WP3_STOCK_MEMCPY),
+            thumb_bl(WP3_MSG_TITLE_COPY_CALL, msg_copy_title & ~1))
+        put(out, WP3_MSG_BODY_COPY_CALL, thumb_bl(WP3_MSG_BODY_COPY_CALL, WP3_STOCK_MEMCPY),
+            thumb_bl(WP3_MSG_BODY_COPY_CALL, msg_copy_body & ~1))
+        put(out, *WP3_MSG_BLE_TITLE_LIMIT)
+        put(out, *WP3_MSG_DETAIL_TITLE_WRAP)
+        put(out, WP3_ANCS_TITLE_COPY_CALL, thumb_bl(WP3_ANCS_TITLE_COPY_CALL, WP3_STOCK_MEMCPY),
+            thumb_bl(WP3_ANCS_TITLE_COPY_CALL, ancs_copy_title & ~1))
+        put(out, WP3_ANCS_REQ_ATTRS_CALL, thumb_bl(WP3_ANCS_REQ_ATTRS_CALL, WP3_STOCK_ANCS_WRITE_CP),
+            thumb_bl(WP3_ANCS_REQ_ATTRS_CALL, ancs_req_attrs & ~1))
+        put(out, WP3_ANCS_DS_NOTIFY_CALL, thumb_bl(WP3_ANCS_DS_NOTIFY_CALL, WP3_STOCK_ANCS_DS_NOTIFY),
+            thumb_bl(WP3_ANCS_DS_NOTIFY_CALL, ancs_ds_notify & ~1))
     if ember:
         shade, post, scroll, cards_read, gone, font_open, slot_frame = ember[:7]
         dropped = set()

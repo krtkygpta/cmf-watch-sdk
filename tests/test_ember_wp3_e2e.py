@@ -10,6 +10,7 @@ from unittest import mock, skipUnless
 
 from tests import test_music_e2e as media
 from tests.e2e import harness
+from tests.test_ancs_e2e import check_messages
 from tests.test_demo_e2e import save_png
 from tests.test_ember_e2e import shade_clock, starts_at
 from tests.test_wfguard_e2e import wp3_preview
@@ -258,6 +259,15 @@ class EmberWp3Test(unittest.TestCase):
             self.button()
         self.assertLess(waited[0], 60)
         self.assertGreater(waited[1], 300)
+        self.no_faults()
+
+    def test_notifications(self):
+        """As tests/test_ancs_e2e.py on this watch."""
+        notify = struct.unpack_from("<I", APP.read_bytes(), firmware.WP3_STUB_OFFSET + 8 + 4 * 17)[0]  # Header.ancs_ds_notify
+        self.emu.poke(0x3800B39C, b"\xFF" * 32)  # the apps the phone lets through, a bit per type
+        check_messages(self, self.emu, notify, 0x3800A370 + 0x626C)
+        self.emu.sleep(3)
+        self.shot("popup")
         self.no_faults()
 
     def test_stock_apps(self):

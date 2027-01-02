@@ -257,7 +257,7 @@ and 25, two of 24:
   `icon_menu::wp2_icon_gone_view` here (it dispatches `0x8C` to "Icon type" and the rest to Activity's). One byte
   in `/NAND:/wp2apps/rings.cfg`: bit 0 arcs, bit 1 accent.
 
-On the Watch 3 Pro (`wp3-stub`, stub header 0x13) it is FMC's Watch 3 Pro stub plus the quick settings, the player, the accent, the
+On the Watch 3 Pro (`wp3-stub`, stub header 0x14) it is FMC's Watch 3 Pro stub plus the quick settings, the player, the accent, the
 scroll bar, the page dots, the slot frame and the text fonts, out of the same sources as on the Watch Pro 2:
 `fw/wp2-stub/src/{shade,music,accent,scrollbar,dots,frame,font}.rs` take everything that differs between the watches from the
 stub's own `stock.rs`. `[wp3]` in `firmware.toml` takes `drop_views`, `keep_widgets`, `res_e` and `fonts` as `[wp2]` does.

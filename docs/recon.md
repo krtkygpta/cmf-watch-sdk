@@ -1824,6 +1824,14 @@ shortcut: entry 0 of the table at `0x3800DF40` (property 0xBB, 4 entries of 0x30
 u8, action u16, u32}`). The phone sets it with command 0x9090 (`0x100CC288`), key type 0x12 = entry 0. The Watch Pro 2
 reports a short press with 0 ms in the stock.
 
+## Notifications (Watch 3 Pro, stub 68, header 6)
+
+The Watch Pro 2's sites of stub 34, in the same order (`WP3_MSG_*`, `WP3_ANCS_*` in `src/wp2apps/firmware.py`, hooks in
+`firmwares/fmc/wp3-stub/src/msg.rs`). `user_insert_new_msg` is `0x100B7FD4`; its list is at `0x380105DC` (`0x3800A370` +
+`0x626C`), 10 entries laid out as in "Message list". The ANCS parser is `0x10039398`, its state `0x3805E1C8`; it stores a message only of an
+app type whose bit is set in `0x3800B39C` (the phone's choice; none in the emulator). The reassembly buffer is StubRam +
+0xE00..0xFC4.
+
 ## Watch 3 Pro: Ember (jx402_08 1.0.1.77, stub header 0x10)
 
 The same features as on the Watch Pro 2, re-derived by matching functions and proven in the emulator
