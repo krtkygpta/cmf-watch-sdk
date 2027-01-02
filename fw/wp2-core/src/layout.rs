@@ -141,7 +141,14 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      SpO2 and stress with it (ppg.rs `checks`). No new hook
 // 65 = Ember and Cinder on the Watch Pro 2: today's activity, its goals and SpO2 after the sleep and stress (ppg.rs
 //      RECORDS), and a host sets the goals (proto::PpgOp::Goals). No new hook
-pub const STUB_VERSION: u32 = 65;
+// 66 = FMC and Ember on the Watch Pro 2: a walk or a run the watch offers to record counts from where it began, not from
+//      the tap (walk.rs, header version 30)
+// 67 = Watch 3 Pro: a press of the crown acts at once when its double press has no shortcut, not after the stock's 350 ms
+//      (firmwares/fmc/wp3-stub fastcrown.rs, its header version 5, Ember's 0x13); the Watch Pro 2 never waited
+// 68 = every firmware: a notification's typographic quotes, dashes and spaces become plain ones, and what the stock fonts
+//      have no picture for goes (msg.rs, wp2_core::emoji::sanitize_notification). Watch 3 Pro: the fixes of 34
+//      (firmwares/fmc/wp3-stub msg.rs, its header version 6, Ember's 0x14)
+pub const STUB_VERSION: u32 = 68;
 pub const STUB_HIDE_APPS: u32 = 48;
 
 /// This stub has StubRam::volume (in 38 the byte is not cleared).
@@ -416,6 +423,7 @@ pub struct StubRam {
     pub activity_menu: u32,
     pub open_state: u8,
     pub open_ready: u8,
+    // since stub 66, in the unused new view's place: where walk.rs has its block, in 128 bytes from 0x38000000, 0 = nowhere
     pub open_new: u16,
     // since stub 54, in open_under's place (stub 19): "Custom" of Haptic, read at boot (fw/wp2-stub/src/vibration.rs),
     // written by the loader's screen

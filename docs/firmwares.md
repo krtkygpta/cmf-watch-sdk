@@ -218,6 +218,8 @@ and 25, two of 24:
   "Ember: the whole system"). The App Loader answers apps in the same tones.
 - `ppg: Some(ppg::wp2_ppg)` (Watch Pro 2, Ember and Cinder, stub 62, header 29; the stock's sleep and stress and the fast read stub 63; its background checks stub 64; activity, goals and SpO2 stub 65): Settings > Continuous tracking and its
   sensor recorder (docs/recon-health.md "Beat intervals").
+- `walk_*` (Watch Pro 2, FMC and Ember, stub 66, header 30): a walk or a run the watch offers to record counts from where it
+  began (docs/recon.md "Workout detection"). Cinder has no workouts and leaves them out.
 - The same picture hook puts our icons over the stock's (Watch Pro 2, stubs 51 and 60): in the app list and the Grid,
   by "Icon type" in Settings (`icon_menu.rs`, stub 60; one byte in `/NAND:/wp2apps/icons.cfg`, no file = FMC):
   Accent, Hugeicons Stroke Rounded glyphs tinted by the system accent (`fw/icons/mine`;
@@ -255,7 +257,7 @@ and 25, two of 24:
   `icon_menu::wp2_icon_gone_view` here (it dispatches `0x8C` to "Icon type" and the rest to Activity's). One byte
   in `/NAND:/wp2apps/rings.cfg`: bit 0 arcs, bit 1 accent.
 
-On the Watch 3 Pro (`wp3-stub`, stub header 0x12) it is FMC's Watch 3 Pro stub plus the quick settings, the player, the accent, the
+On the Watch 3 Pro (`wp3-stub`, stub header 0x14) it is FMC's Watch 3 Pro stub plus the quick settings, the player, the accent, the
 scroll bar, the page dots, the slot frame and the text fonts, out of the same sources as on the Watch Pro 2:
 `fw/wp2-stub/src/{shade,music,accent,scrollbar,dots,frame,font}.rs` take everything that differs between the watches from the
 stub's own `stock.rs`. `[wp3]` in `firmware.toml` takes `drop_views`, `keep_widgets`, `res_e` and `fonts` as `[wp2]` does.

@@ -103,104 +103,28 @@ impl<'a> Rom<'a> {
     }
 }
 
-fn encode_utf8(cp: u32, out: &mut [u8; 4]) -> usize {
-    if cp < 0x80 {
-        out[0] = cp as u8;
-        1
-    } else if cp < 0x800 {
-        out[0] = 0xC0 | ((cp >> 6) as u8);
-        out[1] = 0x80 | ((cp & 0x3F) as u8);
-        2
-    } else if cp < 0x1_0000 {
-        out[0] = 0xE0 | ((cp >> 12) as u8);
-        out[1] = 0x80 | (((cp >> 6) & 0x3F) as u8);
-        out[2] = 0x80 | ((cp & 0x3F) as u8);
-        3
-    } else {
-        out[0] = 0xF0 | ((cp >> 18) as u8);
-        out[1] = 0x80 | (((cp >> 12) & 0x3F) as u8);
-        out[2] = 0x80 | (((cp >> 6) & 0x3F) as u8);
-        out[3] = 0x80 | ((cp & 0x3F) as u8);
-        4
-    }
-}
-
-/// Sanitizes UTF-8 notification text into `dst` (always NUL-terminated and zero-padded to the end of `dst`):
-/// - trims any incomplete trailing UTF-8 sequence instead of emitting mojibake;
-/// - strips variation selectors, zero-width joiners/spaces, BOM, keycap combiner, and skin-tone modifiers;
-/// - replaces typographic quotes/apostrophes, dashes, ellipsis, and exotic spaces with crisp ASCII equivalents.
-/// Returns the number of bytes written before the trailing NUL.
+/// Notification text for the stock fonts, into `dst`: whole UTF-8 characters only, NUL-terminated, zeros to the end.
+/// Bytes that are not UTF-8 (a character the phone cut in half) are left out, the text goes on after them. Variation
+/// selectors, zero-width characters, the keycap combiner and skin tones, which the fonts draw as boxes, go too;
+/// typographic quotes, dashes, the ellipsis and wide or narrow spaces become ASCII. Returns the length without the NUL.
 pub fn sanitize_notification(dst: &mut [u8], src: &[u8]) -> usize {
-    if dst.is_empty() {
-        return 0;
-    }
-    let max_out = dst.len() - 1;
-    let mut i = 0usize;
-    let mut out = 0usize;
+    let Some(max) = dst.len().checked_sub(1) else { return 0 };
+    let mut out = 0;
     let mut enc = [0u8; 4];
-
-    while i < src.len() {
-        let b0 = src[i];
-        let (cp, step) = if b0 < 0x80 {
-            (b0 as u32, 1)
-        } else if (b0 & 0xE0) == 0xC0 {
-            if i + 2 > src.len() {
-                break;
-            }
-            let b1 = src[i + 1];
-            if (b1 & 0xC0) != 0x80 {
-                break;
-            }
-            ((((b0 & 0x1F) as u32) << 6) | ((b1 & 0x3F) as u32), 2)
-        } else if (b0 & 0xF0) == 0xE0 {
-            if i + 3 > src.len() {
-                break;
-            }
-            let (b1, b2) = (src[i + 1], src[i + 2]);
-            if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
-                break;
-            }
-            ((((b0 & 0x0F) as u32) << 12) | (((b1 & 0x3F) as u32) << 6) | ((b2 & 0x3F) as u32), 3)
-        } else if (b0 & 0xF8) == 0xF0 {
-            if i + 4 > src.len() {
-                break;
-            }
-            let (b1, b2, b3) = (src[i + 1], src[i + 2], src[i + 3]);
-            if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
-                break;
-            }
-            (
-                (((b0 & 0x07) as u32) << 18)
-                    | (((b1 & 0x3F) as u32) << 12)
-                    | (((b2 & 0x3F) as u32) << 6)
-                    | ((b3 & 0x3F) as u32),
-                4,
-            )
-        } else {
-            break;
-        };
-        i += step;
-
-        let bytes: &[u8] = match cp {
+    for c in src.utf8_chunks().flat_map(|chunk| chunk.valid().chars()) {
+        let text: &str = match c as u32 {
             0xFE0E | 0xFE0F | 0x200B..=0x200F | 0x2060 | 0xFEFF | 0x20E3 | 0x1F3FB..=0x1F3FF => continue,
-            0x2018 | 0x2019 | 0x201A | 0x201B | 0x2032 | 0xFF07 => b"'",
-            0x201C | 0x201D | 0x201E | 0x201F | 0x2033 | 0xFF02 => b"\"",
-            0x2012 | 0x2013 | 0x2014 | 0x2015 | 0x2212 => b"-",
-            0x2026 => b"...",
-            0x00A0 | 0x2002..=0x200A | 0x202F | 0x205F | 0x3000 => b" ",
-            _ => {
-                let n = encode_utf8(cp, &mut enc);
-                &enc[..n]
-            }
+            0x2018..=0x201B | 0x2032 | 0xFF07 => "'",
+            0x201C..=0x201F | 0x2033 | 0xFF02 => "\"",
+            0x2012..=0x2015 | 0x2212 => "-",
+            0x2026 => "...",
+            0x00A0 | 0x2002..=0x200A | 0x202F | 0x205F | 0x3000 => " ",
+            _ => c.encode_utf8(&mut enc),
         };
-
-        if out + bytes.len() > max_out {
-            break;
-        }
-        dst[out..out + bytes.len()].copy_from_slice(bytes);
-        out += bytes.len();
+        let Some(to) = dst[..max].get_mut(out..out + text.len()) else { break };
+        to.copy_from_slice(text.as_bytes());
+        out += text.len();
     }
-
     dst[out..].fill(0);
     out
 }
@@ -307,5 +231,13 @@ mod tests {
         let n2 = sanitize_notification(&mut small, "hello\u{1F602}!".as_bytes());
         assert_eq!(&small[..n2], b"hello");
         assert!(small[n2..].iter().all(|&b| b == 0));
+
+        // a character cut in half, at the end and in the middle: only its bytes go
+        let whole = "да \u{1F602}".as_bytes();
+        let n = sanitize_notification(&mut buf, &whole[..whole.len() - 1]);
+        assert_eq!(&buf[..n], "да ".as_bytes());
+        let n = sanitize_notification(&mut buf, b"a\xD0 b\xFF\x80c");
+        assert_eq!(&buf[..n], b"a bc");
+        assert_eq!(sanitize_notification(&mut [], b"a"), 0);
     }
 }

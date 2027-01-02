@@ -1727,6 +1727,22 @@ Settings glyphs. Checked in QEMU (2026-12-31, `tests/test_ember_icons_e2e.py`): 
 decoded pixels, and a live tap through the picker (the hook runs at decode, so a switch shows on the next
 decode of each icon).
 
+## Workout detection
+
+JX402 1.0.0.73, Ghidra and disassembly, then the emulator with made-up results of the step counter (2027-01-02;
+tests/test_walk_e2e.py). Stub 66, `fw/wp2-stub/src/walk.rs`.
+
+| What | Where | Confidence |
+|---|---|---|
+| Results | `0x100E2EE8(event, result)` on sensor_service; event 14 = the step counter: what it was asked for at `+0x74` (`0x3E9` every day, `0x3EA`..`0x3EB` a walk or run, `0x66` a workout was noticed), f32 steps `+0x88`, metres `+0x8C`, kcal `+0x90`, since the last change of what it was asked for | high (emulator) |
+| Noticed | kind at `+0x80` (0 to 3) goes into the offer's data `0x3801B170` and opens msgbox `0x118`. Of a beginning the stock reads nothing | high (code) |
+| The offer | 1 = outdoor walk or sport `0x19`, 2 = outdoor run or 3, 3 = 5 or `0x72`, always with a button to the Exercise list. A button (`0x1006C8DC`) sets the sport (`0x1007F4B8`) and opens view `0x64` | high (emulator for 1 and 2) |
+| Start | `0x100771D8` of view `0x64` calls `0x100C9434(2, sport)`, its only call with a start: clears the summary `0x3800CAB0`, takes the time, starts the clock `0x38019D9C` (u8 1 = runs, 2 = paused; `+4` uptime of the last start, `+8` ms before it), lap 1 at `0x380025FC` | high (emulator) |
+| Numbers | `0x100C85F0(result)` fills the summary in from every result and checks the lap and the workout's goal; the day's totals come from the same result one call before (`0x100C70FC`) | high (emulator) |
+| End | `0x100C9434(0, sport)`: under 60 s or 100 m nothing is kept; the averages come from the algorithm; `0x100C8A50` stores it (`0x100C9348`, and `0x100C8BCA` after a treadmill's distance was put right) | high, the treadmill static |
+| What we do | the day's steps, metres and kcal by the minute for the last hour; on the tap the walk is followed back over minutes of 50 steps and more, with stops of up to 3 minutes; start, clock, lap and the results of the workout (not the day's) get that part. A workout started by hand, and the one after another, begins with the tap | high (emulator) |
+| Not checked | how often results come on a watch with the screen off: what was walked between two is spread over the time, and when they are too rare the stock's way stays. The route and the pulse before the tap do not exist | — |
+
 ## Exercise records
 
 JX402 1.0.0.73, disassembly and the emulator (2026-12-31). A workout's record is data_storage type 7: 15 of them in NOR, a
@@ -1798,6 +1814,23 @@ tests/test_player_e2e.py, tests/test_ember_wp3_e2e.py `test_player`). Our proc: 
 | On the cards | widget `0x5C` (class 3, tap `0x90`, entry in `wgt_reg`): create `0x100A3165`, update `0x100A2FF5` every second, title and three pictures, no artist | no music widget in `wgt_reg`; view `0x10A` `card_music_main_view`, presenter `0x10060A9D`, descriptor `0x10218534`: the music screen as a card | high |
 | Volume popup | hides after 2 s; the crown sends a step every 6 events and buzzes (property `0x26` = 8) | the same | high (static) |
 | Not checked | a real phone: how fast the answers come, long titles, the volume of an Android phone | | — |
+
+## Crown click (Watch 3 Pro, stub 67, header 5)
+
+`input_keypad` reports a key through a delayed work: `b.w 0x101DBA94(work, ms)` at `0x10157970`, with 0 ms for the long
+presses and 350 ms (`0x10157974`) for the rest, to see if another press follows. The event is at keypad + 0x94 (short up
+`0x04000000`), the presses in it at + 0x9A. The stub's hook asks for 0 ms when a double press of the crown has no
+shortcut: entry 0 of the table at `0x3800DF40` (property 0xBB, 4 entries of 0x30 bytes: 8, then 5 functions of 8 bytes, `{type u8, ctx
+u8, action u16, u32}`). The phone sets it with command 0x9090 (`0x100CC288`), key type 0x12 = entry 0. The Watch Pro 2
+reports a short press with 0 ms in the stock.
+
+## Notifications (Watch 3 Pro, stub 68, header 6)
+
+The Watch Pro 2's sites of stub 34, in the same order (`WP3_MSG_*`, `WP3_ANCS_*` in `src/wp2apps/firmware.py`, hooks in
+`firmwares/fmc/wp3-stub/src/msg.rs`). `user_insert_new_msg` is `0x100B7FD4`; its list is at `0x380105DC` (`0x3800A370` +
+`0x626C`), 10 entries laid out as in "Message list". The ANCS parser is `0x10039398`, its state `0x3805E1C8`; it stores a message only of an
+app type whose bit is set in `0x3800B39C` (the phone's choice; none in the emulator). The reassembly buffer is StubRam +
+0xE00..0xFC4.
 
 ## Watch 3 Pro: Ember (jx402_08 1.0.1.77, stub header 0x10)
 
