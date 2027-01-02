@@ -243,6 +243,23 @@ class EmberWp3Test(unittest.TestCase):
         self.assertEqual(choice(), 0)
         self.no_faults()
 
+    def test_crown_click(self):
+        """A press acts at once, and after the stock's 350 ms when the double press has a shortcut."""
+        emu = self.emu
+        waited = []
+        for action in (0, 1):  # the crown's double press: nothing, then a function (docs/recon.md "Crown click")
+            emu.poke(0x3800DF40 + 8, bytes([2, 0, action, 0]))
+            n = len(emu.uart())
+            emu.send("c 1", "c 0", pause=1.5)
+            log = emu.uart()[n:]
+            up, key = (int(re.search(rf"\[(\d+)\]\[os\]\[I\]\[\d+\]: {what}", log)[1])
+                       for what in ("type: 1, code:1, value:0", "view_key:16 - 0x4000001"))
+            waited.append(key - up)
+            self.button()
+        self.assertLess(waited[0], 60)
+        self.assertGreater(waited[1], 300)
+        self.no_faults()
+
     def test_stock_apps(self):
         """The deleted ones are gone from the List and the Grid (frames), and their views go back at once."""
         emu, (gone, kept) = self.emu, ((0x6A, 0xCD), (0xF6, 0x81, 0x61, 0x1C))
@@ -280,7 +297,9 @@ class EmberWp3Test(unittest.TestCase):
         ids = dict(S=STUB_RAM, VOL=STUB_RAM + 0xFE0, REC=STUB_RAM + 0xFE8, UX2SYS_GETTERS=0x10220DE4, PHONE_LINK=0x34,
                    MEDIA_AVAILABLE=0x53, MEDIA_PLAYING=0x54, MEDIA_CMD=0x55, MEDIA_INFO=0x56, VOLUME=0x57)
         self.enterContext(mock.patch.multiple(media, **ids))
-        proc = struct.unpack_from("<I", APP.read_bytes(), firmware.WP3_STUB_OFFSET + 0x5C)[0]
+        app, at = APP.read_bytes(), firmware.WP3_STUB_OFFSET
+        header = firmware.WP3_HEADERS[struct.unpack_from("<I", app, at + 4)[0]]
+        proc = header.unpack_from(app, at)[-2]  # Ember.music
 
         def repaint():
             emu.call(0x101D5721, view)  # posts PAINT, as the launcher does on the phone's media events (0xD3)

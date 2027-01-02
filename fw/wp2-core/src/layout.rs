@@ -143,7 +143,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      RECORDS), and a host sets the goals (proto::PpgOp::Goals). No new hook
 // 66 = FMC and Ember on the Watch Pro 2: a walk or a run the watch offers to record counts from where it began, not from
 //      the tap (walk.rs, header version 30)
-pub const STUB_VERSION: u32 = 66;
+// 67 = Watch 3 Pro: a press of the crown acts at once when its double press has no shortcut, not after the stock's 350 ms
+//      (firmwares/fmc/wp3-stub fastcrown.rs, its header version 5, Ember's 0x13); the Watch Pro 2 never waited
+pub const STUB_VERSION: u32 = 67;
 pub const STUB_HIDE_APPS: u32 = 48;
 
 /// This stub has StubRam::volume (in 38 the byte is not cleared).

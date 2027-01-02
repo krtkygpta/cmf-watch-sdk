@@ -1815,6 +1815,15 @@ tests/test_player_e2e.py, tests/test_ember_wp3_e2e.py `test_player`). Our proc: 
 | Volume popup | hides after 2 s; the crown sends a step every 6 events and buzzes (property `0x26` = 8) | the same | high (static) |
 | Not checked | a real phone: how fast the answers come, long titles, the volume of an Android phone | | — |
 
+## Crown click (Watch 3 Pro, stub 67, header 5)
+
+`input_keypad` reports a key through a delayed work: `b.w 0x101DBA94(work, ms)` at `0x10157970`, with 0 ms for the long
+presses and 350 ms (`0x10157974`) for the rest, to see if another press follows. The event is at keypad + 0x94 (short up
+`0x04000000`), the presses in it at + 0x9A. The stub's hook asks for 0 ms when a double press of the crown has no
+shortcut: entry 0 of the table at `0x3800DF40` (property 0xBB, 4 entries of 0x30 bytes: 8, then 5 functions of 8 bytes, `{type u8, ctx
+u8, action u16, u32}`). The phone sets it with command 0x9090 (`0x100CC288`), key type 0x12 = entry 0. The Watch Pro 2
+reports a short press with 0 ms in the stock.
+
 ## Watch 3 Pro: Ember (jx402_08 1.0.1.77, stub header 0x10)
 
 The same features as on the Watch Pro 2, re-derived by matching functions and proven in the emulator
