@@ -111,7 +111,7 @@ from `/NAND:/wp2apps` to `/NAND2:/wp2apps`. From then on installs, data and widg
 `StubRam::volume`). A file is deleted only after its copy is whole, so a reset in the move costs nothing: the next boot
 goes on. The loader (`L.pkg`), shell and settings files stay on `/NAND:`.
 
-An older App Loader would look for the apps on `/NAND:`, so such a firmware carries its own (`res_e = { "L.pkg" = â€¦ }`):
+An older App Loader would look for the apps on `/NAND:`, so such a firmware carries its own (`res_e = { "L.pkg" = … }`):
 the stub puts it in place of an installed one with a lower package version, or of none. That version is 11: 2 came with
 the volume, 3 with the hour format, 5 with hiding stock apps, 6 with stub 44's slides (4 was a draft of them), 7 with stub 45's alarms, 8 with ongoing activities, 9 with hiding installed apps, 10 with custom vibration, 11 with a chosen accent drawn as it is (`loader_version` in `scripts/build-fw`); raise it when the firmware needs a newer loader. One with the same or a
 higher version, from the store, stays.
@@ -264,8 +264,8 @@ stub's own `stock.rs`. `[wp3]` in `firmware.toml` takes `drop_views`, `keep_widg
 What is different there:
 
 - The same stock apps are deleted, but the Recorder stays: on this watch the app API has no files (docs/abi-1.4.md
-  "Watch models"), so no app could take its place. Exercise, AI Coach and Exercise Records stay too (stub 61) â€”
-  their views leave `drop_views` and rows 0/1/2 join `KEEP` â€” without their `.ajs` videos, as on the Watch Pro 2:
+  "Watch models"), so no app could take its place. Exercise, AI Coach and Exercise Records stay too (stub 61) —
+  their views leave `drop_views` and rows 0/1/2 join `KEEP` — without their `.ajs` videos, as on the Watch Pro 2:
   `res_e` still carries only the fonts, and `sport_prepartion_view` carries on without `/NAND:E/<n>.ajs`.
   Left are Exercise, AI Coach, Exercise Records, Heart Rate, Blood Oxygen, Active Score, Activity, Sleep, Stress,
   Recorder, Phone Call, Music, Stopwatch, Timers, Alarms, Find My Phone and Settings, in the List and in the Grid,
