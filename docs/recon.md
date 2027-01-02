@@ -1492,14 +1492,14 @@ and older stubs.
 | Which | a push slides when LVGL processes an input device (`0x3802AED4`) or it goes to the app list (0x12, the crown) or view 0xF0; not 100..105, 0x3E, ≥ 0xF8, the clock as a target. A view over the slide that is none of its two (a call, a message) ends it in that frame | high (emulator: call, tap, button) |
 | The finger | `lv_indev_get_point` stands still while the stock's gesture runs and `scroll` comes at every other report (36 ms); `ACT_X` of the gesture's `input_dev_t` moves with each, so a 10 ms timer reads that. Out: a third of the width, or a flick | high (emulator) |
 | Post deadline | a post later than about 1 ms after the vsync callback is shown one vsync later: every frame at 36 ms in place of 18. Up to stub 56 the round cut was in the post and synced the PSRAM cache over whole buffers (434 KB, two to four times a frame); the emulator has no cache, so what that cost on the watch was never seen. Now the post cuts nothing, and what is still written in a frame (black beside a live screen underneath) goes past the cache (`+0x04000000`: `0x3C000000` is the same PSRAM uncached) with one flush of the write buffer (`0x100F0085(3, ..)`, a single register, no lock, so an interrupt may) | high (emulator), watch unmeasured |
-| When a band is out | the composer keeps a frame's bands in a queue. The first goes to the display engine's driver at the vsync callback (or with the post, when nothing is on its way), each other one from the callback that says the panel has all of the one before (`0x101011B5` → `0x10100F4D` → the driver's compose), in the display's interrupt. Up to stub 56 the post cut b's circle into its live buffer for the oldest frame that waits, in stubs 57 to 60 `wp2_de` did in each band's rows right before they are read; with both the picture broke up at the cut on the owner's watch, so it was not that race alone | high (emulator: 138 bands of a drag, all in exceptions 53 and 59, none on a thread) |
+| When a band is out | the composer keeps a frame's bands in a queue. The first goes to the display engine's driver at the vsync callback (or with the post, when nothing is on its way), each other one from the callback that says the panel has all of the one before (`0x101011B5` → `0x10100F4D` → the driver's compose), in the display's interrupt. Up to stub 56 the post cut b's circle into its live buffer for the oldest frame that waits, in stubs 57 to 68 `wp2_de` did in each band's rows right before they are read; with both the picture broke up at the cut on the owner's watch, so it was not that race alone | high (emulator: 138 bands of a drag, all in exceptions 53 and 59, none on a thread) |
 | Frame gap (emulator) | 18 ms in every slide and drag (55 Hz); drag Settings → list: first moved frame 39 ms after the first point | high (emulator) |
 | Stacks, heap | never used after slides and zooms: displayworkq 192, lvglworkq 364; the deepest is the stock's own, the composer sending the next queued frame (`0x10101AB7` → driver → LCD), none of our frames are on it (the stock's incoming-call box alone takes displayworkq down to 80, on the build before this too); heap in an app 4.71 MB (5.10 before), biggest block 3.53 MB | high (emulator) |
 | List after a pop | `applist::chain` ran the fisheye before the last row was laid out, so a list scrolled to its end came back with that row off the curve; `lv_obj_update_layout` first | high (emulator) |
 | Apps with pages | Activity (121..123) and Heart Rate come as a view cache; they slide as the plain ones, and on the way back the page that has the focus does (the entry keeps the first page's id). The face's own pages stay as they are | high (emulator) |
 | The stock Watch 3 Pro (1.0.1.77) | measured in the emulator, frame by frame. App open: 11 frames, about 200 ms, the new screen from the right, the old one stands still and goes dark to 100/255. Crown, face to list: 9 frames, about 165 ms, the old one 1.0 to 0.5 and out, the new one 1.5 to 1.0 and in; the reverse on the way back. Dialogs: the same with 0.6 and 1.4 | high (emulator) |
-| The cut (stub 61) | the top screen is copied once, when it starts to move (a pushed one when it has drawn itself), into RGB565 with an alpha byte behind each pixel: the driver's format `0x400` (3 bytes, its table at `0x101F6DCC`; `ARGB8565` in the Actions SDK's `de_leopard.h`). The alpha leaves out what is left of the circle, with a soft edge, and the display engine blends. So nothing is written, worked out or rounded beside the hardware in a frame. 653 KB from ResFbHeap until the slide is over; without room for it, or when the stock wants it back, the screen slides with a straight edge. The driver has three layers in all, one global alpha (`+0xC` of a command: 255 here, from the top blended layer) and no colour in the bottom one. Never post such a layer alone: the composer writes a single layer straight to the panel, whose driver has no such format, and every later frame is dropped (`drop 1 frame`, seen in the emulator), so black goes under it | high (emulator, SDK source); that it cures the watch: not measured |
-| Darkening | a black colour layer with alpha (blending 2) between the two screens, up to 19/32 where the old one is covered; since stub 61 it lies over all that shows of the old screen, the cut corners too | high (emulator) |
+| The cut (stub 69) | the top screen is copied once, when it starts to move (a pushed one when it has drawn itself), into RGB565 with an alpha byte behind each pixel: the driver's format `0x400` (3 bytes, its table at `0x101F6DCC`; `ARGB8565` in the Actions SDK's `de_leopard.h`). The alpha leaves out what is left of the circle, with a soft edge, and the display engine blends. So nothing is written, worked out or rounded beside the hardware in a frame. 653 KB from ResFbHeap until the slide is over; without room for it, or when the stock wants it back, the screen slides with a straight edge. The driver has three layers in all, one global alpha (`+0xC` of a command: 255 here, from the top blended layer) and no colour in the bottom one. Never post such a layer alone: the composer writes a single layer straight to the panel, whose driver has no such format, and every later frame is dropped (`drop 1 frame`, seen in the emulator), so black goes under it | high (emulator, SDK source); that it cures the watch: not measured |
+| Darkening | a black colour layer with alpha (blending 2) between the two screens, up to 19/32 where the old one is covered; since stub 69 it lies over all that shows of the old screen, the cut corners too | high (emulator) |
 | Zoom | face to list and back: 240 ms, the old screen shrinks by a quarter into the dark, the new one comes out of it; the display engine scales one layer, so the two are never up together. Nothing is copied or redrawn for it | high (emulator) |
 | Springs (stub 55) | `wp2_core::fx`, Wear OS's MotionScheme numbers (stiffness, damping ratio), as figOS: slides 500, 1.0 (a push is within 2 px after 343 ms, a button's back within 8 px of the edge after 273), what the finger lets go of 1500, 1.0 from the finger's speed, zooms 800, 0.7 after the old screen's 96 ms. The zoom goes 1.2 % past its place (about 3 px a side). The x is a function of the time since the start, worked out in 1 ms integer steps in each post: no floats and no state on displayworkq's small stack. A slide must not overshoot, there is nothing beside the screen | high (host tests) |
 | Even steps (stub 57) | the finger's reports and the panel's frames both come every 18 ms, but not together: a frame without a report, then one with two. In a drag the post goes two thirds of the way to the finger (`wp2_core::fx::ease`) and asks for frames until it is there | high (host test) |
@@ -1728,6 +1728,22 @@ Settings glyphs. Checked in QEMU (2026-12-31, `tests/test_ember_icons_e2e.py`): 
 decoded pixels, and a live tap through the picker (the hook runs at decode, so a switch shows on the next
 decode of each icon).
 
+## Workout detection
+
+JX402 1.0.0.73, Ghidra and disassembly, then the emulator with made-up results of the step counter (2027-01-02;
+tests/test_walk_e2e.py). Stub 66, `fw/wp2-stub/src/walk.rs`.
+
+| What | Where | Confidence |
+|---|---|---|
+| Results | `0x100E2EE8(event, result)` on sensor_service; event 14 = the step counter: what it was asked for at `+0x74` (`0x3E9` every day, `0x3EA`..`0x3EB` a walk or run, `0x66` a workout was noticed), f32 steps `+0x88`, metres `+0x8C`, kcal `+0x90`, since the last change of what it was asked for | high (emulator) |
+| Noticed | kind at `+0x80` (0 to 3) goes into the offer's data `0x3801B170` and opens msgbox `0x118`. Of a beginning the stock reads nothing | high (code) |
+| The offer | 1 = outdoor walk or sport `0x19`, 2 = outdoor run or 3, 3 = 5 or `0x72`, always with a button to the Exercise list. A button (`0x1006C8DC`) sets the sport (`0x1007F4B8`) and opens view `0x64` | high (emulator for 1 and 2) |
+| Start | `0x100771D8` of view `0x64` calls `0x100C9434(2, sport)`, its only call with a start: clears the summary `0x3800CAB0`, takes the time, starts the clock `0x38019D9C` (u8 1 = runs, 2 = paused; `+4` uptime of the last start, `+8` ms before it), lap 1 at `0x380025FC` | high (emulator) |
+| Numbers | `0x100C85F0(result)` fills the summary in from every result and checks the lap and the workout's goal; the day's totals come from the same result one call before (`0x100C70FC`) | high (emulator) |
+| End | `0x100C9434(0, sport)`: under 60 s or 100 m nothing is kept; the averages come from the algorithm; `0x100C8A50` stores it (`0x100C9348`, and `0x100C8BCA` after a treadmill's distance was put right) | high, the treadmill static |
+| What we do | the day's steps, metres and kcal by the minute for the last hour; on the tap the walk is followed back over minutes of 50 steps and more, with stops of up to 3 minutes; start, clock, lap and the results of the workout (not the day's) get that part. A workout started by hand, and the one after another, begins with the tap | high (emulator) |
+| Not checked | how often results come on a watch with the screen off: what was walked between two is spread over the time, and when they are too rare the stock's way stays. The route and the pulse before the tap do not exist | — |
+
 ## Exercise records
 
 JX402 1.0.0.73, disassembly and the emulator (2026-12-31). A workout's record is data_storage type 7: 15 of them in NOR, a
@@ -1799,6 +1815,23 @@ tests/test_player_e2e.py, tests/test_ember_wp3_e2e.py `test_player`). Our proc: 
 | On the cards | widget `0x5C` (class 3, tap `0x90`, entry in `wgt_reg`): create `0x100A3165`, update `0x100A2FF5` every second, title and three pictures, no artist | no music widget in `wgt_reg`; view `0x10A` `card_music_main_view`, presenter `0x10060A9D`, descriptor `0x10218534`: the music screen as a card | high |
 | Volume popup | hides after 2 s; the crown sends a step every 6 events and buzzes (property `0x26` = 8) | the same | high (static) |
 | Not checked | a real phone: how fast the answers come, long titles, the volume of an Android phone | | — |
+
+## Crown click (Watch 3 Pro, stub 67, header 5)
+
+`input_keypad` reports a key through a delayed work: `b.w 0x101DBA94(work, ms)` at `0x10157970`, with 0 ms for the long
+presses and 350 ms (`0x10157974`) for the rest, to see if another press follows. The event is at keypad + 0x94 (short up
+`0x04000000`), the presses in it at + 0x9A. The stub's hook asks for 0 ms when a double press of the crown has no
+shortcut: entry 0 of the table at `0x3800DF40` (property 0xBB, 4 entries of 0x30 bytes: 8, then 5 functions of 8 bytes, `{type u8, ctx
+u8, action u16, u32}`). The phone sets it with command 0x9090 (`0x100CC288`), key type 0x12 = entry 0. The Watch Pro 2
+reports a short press with 0 ms in the stock.
+
+## Notifications (Watch 3 Pro, stub 68, header 6)
+
+The Watch Pro 2's sites of stub 34, in the same order (`WP3_MSG_*`, `WP3_ANCS_*` in `src/wp2apps/firmware.py`, hooks in
+`firmwares/fmc/wp3-stub/src/msg.rs`). `user_insert_new_msg` is `0x100B7FD4`; its list is at `0x380105DC` (`0x3800A370` +
+`0x626C`), 10 entries laid out as in "Message list". The ANCS parser is `0x10039398`, its state `0x3805E1C8`; it stores a message only of an
+app type whose bit is set in `0x3800B39C` (the phone's choice; none in the emulator). The reassembly buffer is StubRam +
+0xE00..0xFC4.
 
 ## Watch 3 Pro: Ember (jx402_08 1.0.1.77, stub header 0x10)
 

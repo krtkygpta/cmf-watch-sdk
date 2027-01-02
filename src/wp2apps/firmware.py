@@ -18,7 +18,7 @@ APP_VBASE = 0x10000000
 NOR_APP_OFFSET = 0x24000
 NOR_APP_SIZE = 0x34B000
 # own budget, the NOR app partition has ~964 KiB after app.bin (docs/recon.md); Ember's font is 0x27000 of it
-STUB_MAX = 0x39000
+STUB_MAX = 0x3A000
 STUB_HEADER = struct.Struct("<4sIIIIIII")
 # header version 2 adds the watch face guard's hooks (fw/wp2-stub/src/wfguard.rs)
 STUB_HEADER_V2 = struct.Struct("<4sIIIIIII5I")
@@ -135,6 +135,16 @@ STUB_HEADER_V26 = struct.Struct(STUB_HEADER_V25.format + "7I")
 # header version 28 adds the call of the heart rate's driver (heart.rs, docs/recon-health.md "Heart rate")
 STUB_HEADER_V28 = struct.Struct(STUB_HEADER_V26.format + "I")
 HEART_CALL, STOCK_HEART = 0x101050E4, 0x10104B8C
+# header version 29 adds continuous tracking (ppg.rs): the two calls of the VC9202 driver's step (docs/recon-health.md
+# "Beat intervals")
+STUB_HEADER_V29 = struct.Struct(STUB_HEADER_V28.format + "I")
+PPG_CALLS, STOCK_PPG = (0x10104C2E, 0x10104D96), 0x101048A0
+# header version 30 adds the walk that counts from its beginning (walk.rs, docs/recon.md "Workout detection"): its five
+# hooks in the order of the header, as (site, stock target); the last one is also a tail call
+STUB_HEADER_V30 = struct.Struct(STUB_HEADER_V29.format + "5I")
+WALK_CALLS = ((0x100E2F8E, 0x100C85A8), (0x1006C93A, 0x1007F4B8), (0x100771F8, 0x100C9434), (0x100E2FB4, 0x100C85F0),
+              (0x100C9348, 0x100C8A50))
+WALK_SAVE_TAIL = 0x100C8BCA
 MUSIC_VIEW, MUSIC_PRESENTER = 0x90, 0x10073F59
 ACTIVITY_VIEW, ACTIVITY_PRESENTER = 0x79, 0x10081DF5
 MUSIC_WGT, STOCK_MUSIC_WGT = 0x5C, 0x101F0758
@@ -229,6 +239,11 @@ WP3_STUB_HEADER_V3 = struct.Struct("<4sI11I")
 # version 4 adds the app widget's wgt_reg entry (firmwares/fmc/wp3-stub card.rs): a copy of the stock registry with it
 # as WP3_WGT_ID, and the app page views WP3_PAGE_VIEWS with the view proc
 WP3_STUB_HEADER_V4 = struct.Struct("<4sI12I")
+# version 5 adds instant single-click crown response when no double-click shortcut is active (fastcrown.rs)
+WP3_STUB_HEADER_V5 = struct.Struct("<4sI13I")
+WP3_KEY_REPORT_CALL, WP3_STOCK_TIMER_START = 0x10157970, 0x101DBA94
+# version 6 adds the notification text and iOS ANCS hooks (firmwares/fmc/wp3-stub msg.rs)
+WP3_STUB_HEADER_V6 = struct.Struct("<4sI18I")
 # version 0x10 is Ember's (firmwares/ember/wp3-stub main.rs): version 4, then its own nine: view 1's proc, the
 # composer's post, the gesture table's scroll callback, CardList's read of the cards, the proc of a deleted view, the
 # text fonts' open, the picture of a slot's frame, the scroll bar's table (4) and the accent's (4 and the face colors)
@@ -237,8 +252,23 @@ WP3_STUB_HEADER_EMBER = struct.Struct("<4sI21I")
 WP3_STUB_HEADER_EMBER_11 = struct.Struct("<4sI22I")
 # version 0x12 adds the step to another color in the face editor
 WP3_STUB_HEADER_EMBER_12 = struct.Struct("<4sI23I")
+# version 0x13 embeds header version 5 (key_report) before Ember's fields
+WP3_STUB_HEADER_EMBER_13 = struct.Struct("<4sI24I")
+# version 0x14 embeds header version 6 (the notification hooks) the same way
+WP3_STUB_HEADER_EMBER_14 = struct.Struct("<4sI29I")
 WP3_HEADERS = {1: WP3_STUB_HEADER, 2: WP3_STUB_HEADER_V2, 3: WP3_STUB_HEADER_V3, 4: WP3_STUB_HEADER_V4,
-               0x10: WP3_STUB_HEADER_EMBER, 0x11: WP3_STUB_HEADER_EMBER_11, 0x12: WP3_STUB_HEADER_EMBER_12}
+               5: WP3_STUB_HEADER_V5, 6: WP3_STUB_HEADER_V6,
+               0x10: WP3_STUB_HEADER_EMBER, 0x11: WP3_STUB_HEADER_EMBER_11, 0x12: WP3_STUB_HEADER_EMBER_12,
+               0x13: WP3_STUB_HEADER_EMBER_13, 0x14: WP3_STUB_HEADER_EMBER_14}
+# UTF-8 safe notification copy & iOS ANCS fixes (firmwares/fmc/wp3-stub/src/msg.rs)
+WP3_STOCK_MEMCPY = 0x101DDA9E
+WP3_MSG_BODY_OFF_FIX = (0x100B8080, bytes.fromhex("0b93"), bytes.fromhex("0b96"))
+WP3_MSG_TITLE_COPY_CALL, WP3_MSG_BODY_COPY_CALL = 0x100B8082, 0x100B80CC
+WP3_MSG_BLE_TITLE_LIMIT = (0x100C88F4, bytes.fromhex("3a2b"), bytes.fromhex("fe2b"))
+WP3_MSG_DETAIL_TITLE_WRAP = (0x10060116, bytes.fromhex("4b1c4ff6fe711940"), bytes.fromhex("490000bf00bf00bf"))
+WP3_ANCS_TITLE_COPY_CALL = 0x1003A32C
+WP3_ANCS_REQ_ATTRS_CALL, WP3_STOCK_ANCS_WRITE_CP = 0x1003AB8A, 0x1003AA4C
+WP3_ANCS_DS_NOTIFY_CALL, WP3_STOCK_ANCS_DS_NOTIFY = 0x1003A854, 0x10039398
 WP3_FACE_COLOR = (0x101CF1E0, 0x101CF0EC)  # as FACE_COLOR_CALL
 # Ember's sites (docs/recon.md "Watch 3 Pro: Ember"), as CTRL_*, POST_CALL, SCROLL_BAR and ACCENT_* on the Watch Pro 2
 WP3_CTRL_VIEW, WP3_CTRL_PRESENTER = 1, 0x1005A471
@@ -673,15 +703,17 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
               15: STUB_HEADER_V15, 16: STUB_HEADER_V16, 17: STUB_HEADER_V17, 18: STUB_HEADER_V18,
               19: STUB_HEADER_V19, 20: STUB_HEADER_V20, 21: STUB_HEADER_V21, 22: STUB_HEADER_V22,
               23: STUB_HEADER_V23, 24: STUB_HEADER_V24, 25: STUB_HEADER_V25, 26: STUB_HEADER_V26, 27: STUB_HEADER_V26,
-              28: STUB_HEADER_V28}.get(version, STUB_HEADER)
+              28: STUB_HEADER_V28, 29: STUB_HEADER_V29, 30: STUB_HEADER_V30}.get(version, STUB_HEADER)
     magic, version, boot, ble, view_proc, view_name, applist, widget, *rest = header.unpack_from(stub)
     guard = rest[:5]
+    later = (*rest[5:], *(0,) * 60)[:60]
+    walk = later[55:]
     types, proc_list, image_cf, image_unpack, source, wake, grid, emoji, cards_read, gone, gesture, push, face, \
         refuse, refused, aod, key, settings, face_presenter, emoji_rom, \
         *ble_disconn, post, msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify, \
         popup, buzz, shade, font_open, accent, scroll_bar, slot_frame, pop, de, \
         boxes, heap, bas_attrs, bat_report, music, music_widget, activity, ring_widget, motor, \
-        haptic_rows, haptic_get, haptic_preview, haptic_pick, charge, face_color, heart = (*rest[5:], *(0,) * 54)[:54]
+        haptic_rows, haptic_get, haptic_preview, haptic_pick, charge, face_color, heart, ppg = later[:55]
     if emoji_rom:
         raise ValueError("bad stub header: emoji_rom is set by add_emoji")
     base = APP_VBASE + STUB_OFFSET
@@ -689,10 +721,10 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
              refuse, aod, key, settings, face_presenter, *ble_disconn, post,
              msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify, popup, buzz, shade, font_open,
              slot_frame, pop, de, boxes, heap, bat_report, music, activity, ring_widget, motor,
-             haptic_get, haptic_preview, haptic_pick, charge, face_color, heart)
+             haptic_get, haptic_preview, haptic_pick, charge, face_color, heart, ppg, *walk)
     code = (boot, view_proc) + tuple(p for p in hooks if p)
     code += tuple(guard)
-    if (magic != b"WP2S" or version not in range(1, 29) or not all(p & 1 for p in code)
+    if (magic != b"WP2S" or version not in range(1, 31) or not all(p & 1 for p in code)
             or not all(base <= p & ~1 < base + len(stub) for p in (*code, view_name))):
         raise ValueError("bad stub header")
     if accent:
@@ -815,6 +847,15 @@ def add_stub(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = ()) -> N
         put(out, FACE_COLOR_CALL, thumb_bl(FACE_COLOR_CALL, STOCK_FACE_COLOR), thumb_bl(FACE_COLOR_CALL, face_color & ~1))
     if heart:
         put(out, HEART_CALL, thumb_bl(HEART_CALL, STOCK_HEART), thumb_bl(HEART_CALL, heart & ~1))
+    if ppg:
+        for at in PPG_CALLS:
+            put(out, at, thumb_bl(at, STOCK_PPG), thumb_bl(at, ppg & ~1))
+    if any(walk):
+        if not all(walk):
+            raise ValueError("bad stub header: the walk needs all its hooks")
+        for (at, stock), hook in zip(WALK_CALLS, walk):
+            put(out, at, thumb_bl(at, stock), thumb_bl(at, hook & ~1))
+        put(out, WALK_SAVE_TAIL, thumb_b_w(WALK_SAVE_TAIL, WALK_CALLS[-1][1]), thumb_b_w(WALK_SAVE_TAIL, walk[-1] & ~1))
     if proc_list:
         put(out, PROC_LIST_CALL, thumb_bl(PROC_LIST_CALL, STOCK_IMAGE_LIST), thumb_bl(PROC_LIST_CALL, proc_list & ~1))
     for call, target, hook in (*((at, STOCK_IMAGE_CF, image_cf) for at in IMAGE_CF_CALLS),
@@ -956,7 +997,7 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
     if magic != b"WP3S" or version not in WP3_HEADERS or len(stub) < WP3_HEADERS[version].size:
         raise ValueError("bad stub header")
     fields = WP3_HEADERS[version].unpack_from(stub)[2:]
-    widget, ember = None, ()
+    widget, key_report, msg_hooks, ember = None, 0, (), ()
     if version == 1:
         code, view_name, hooks = fields, None, ()
     else:
@@ -964,9 +1005,15 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
         code += hooks
         if version >= 4:
             widget = fields[11]
+        if 5 <= version < 0x10 or version >= 0x13:
+            key_report = fields[12]
+            code += (key_report,)
+        if 6 <= version < 0x10 or version >= 0x14:
+            msg_hooks = fields[13:18]
+            code += msg_hooks
     base = APP_VBASE + WP3_STUB_OFFSET
     if version >= 0x10:
-        ember = fields[12:]
+        ember = fields[18 if version >= 0x14 else 13 if version >= 0x13 else 12:]
         for at, size in zip(ember[7:], (16, 20)):
             if at % 4 or not base <= at <= base + len(stub) - size:
                 raise ValueError("bad stub header")
@@ -1030,6 +1077,24 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
             put(out, lit, struct.pack("<I", WP3_HEAP_OLD), struct.pack("<I", WP3_HEAP_NEW))
         put(out, WP3_BOOT_CALL, thumb_bl(WP3_BOOT_CALL, WP3_STOCK_HEAP_INIT), thumb_bl(WP3_BOOT_CALL, boot & ~1))
         put(out, WP3_BLE_CALL, thumb_bl(WP3_BLE_CALL, WP3_STOCK_BLE_READ), thumb_bl(WP3_BLE_CALL, ble & ~1))
+    if key_report:
+        put(out, WP3_KEY_REPORT_CALL, thumb_b_w(WP3_KEY_REPORT_CALL, WP3_STOCK_TIMER_START),
+            thumb_b_w(WP3_KEY_REPORT_CALL, key_report & ~1))
+    if msg_hooks:
+        msg_copy_title, msg_copy_body, ancs_copy_title, ancs_req_attrs, ancs_ds_notify = msg_hooks
+        put(out, *WP3_MSG_BODY_OFF_FIX)
+        put(out, WP3_MSG_TITLE_COPY_CALL, thumb_bl(WP3_MSG_TITLE_COPY_CALL, WP3_STOCK_MEMCPY),
+            thumb_bl(WP3_MSG_TITLE_COPY_CALL, msg_copy_title & ~1))
+        put(out, WP3_MSG_BODY_COPY_CALL, thumb_bl(WP3_MSG_BODY_COPY_CALL, WP3_STOCK_MEMCPY),
+            thumb_bl(WP3_MSG_BODY_COPY_CALL, msg_copy_body & ~1))
+        put(out, *WP3_MSG_BLE_TITLE_LIMIT)
+        put(out, *WP3_MSG_DETAIL_TITLE_WRAP)
+        put(out, WP3_ANCS_TITLE_COPY_CALL, thumb_bl(WP3_ANCS_TITLE_COPY_CALL, WP3_STOCK_MEMCPY),
+            thumb_bl(WP3_ANCS_TITLE_COPY_CALL, ancs_copy_title & ~1))
+        put(out, WP3_ANCS_REQ_ATTRS_CALL, thumb_bl(WP3_ANCS_REQ_ATTRS_CALL, WP3_STOCK_ANCS_WRITE_CP),
+            thumb_bl(WP3_ANCS_REQ_ATTRS_CALL, ancs_req_attrs & ~1))
+        put(out, WP3_ANCS_DS_NOTIFY_CALL, thumb_bl(WP3_ANCS_DS_NOTIFY_CALL, WP3_STOCK_ANCS_DS_NOTIFY),
+            thumb_bl(WP3_ANCS_DS_NOTIFY_CALL, ancs_ds_notify & ~1))
     if ember:
         shade, post, scroll, cards_read, gone, font_open, slot_frame = ember[:7]
         dropped = set()
