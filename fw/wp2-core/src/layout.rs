@@ -27,6 +27,12 @@ pub const LAUNCH_VIBRATION: u8 = 0x3C;
 // LAUNCH_BACK | LAUNCH_SHEET, a long press on its row. Past every slot + 1, before the codes above
 pub const LAUNCH_STOCK: u8 = 0x20;
 const _: () = assert!(LAUNCH_STOCK > SLOTS_MAX && LAUNCH_STOCK + crate::hidden::ROWS <= LAUNCH_VIBRATION);
+// The Watch 3 Pro's 30 stock rows (stub 70): LAUNCH_STOCK_WP3 + i for stock app i (0..30), only with
+// LAUNCH_BACK | LAUNCH_SHEET. 0x20 + 30 = 0x3E would hit LAUNCH_PICK (0x3E, unused on this model), so the
+// Watch 3 Pro's stock base is 0x1E: 0x1E + 30 = 0x3C = LAUNCH_VIBRATION, which this model never sets (its
+// row 29's code is 0x3B). Past every slot + 1 (max 25).
+pub const LAUNCH_STOCK_WP3: u8 = 0x1E;
+const _: () = assert!(LAUNCH_STOCK_WP3 > SLOTS_MAX && LAUNCH_STOCK_WP3 + 30 <= LAUNCH_VIBRATION);
 pub const LOADER_ABI_MINOR: u16 = 3;
 // the stub's own release, bumped with every stub change that goes out by OTA. A host reads it with INFO for
 // STUB_SLOT (docs/abi-1.4.md, "Stub version"): the watch reports 1.0.0.73 whatever app.bin it runs, so this is the
@@ -150,7 +156,10 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 //      (firmwares/fmc/wp3-stub msg.rs, its header version 6, Ember's 0x14)
 // 69 = Cinder, Ember: a sliding screen is cut to its circle once, into a copy with an alpha that the display engine
 //      blends (fx.rs `cut`), not in each frame; no new hook
-pub const STUB_VERSION: u32 = 69;
+// 70 = Ember on the Watch 3 Pro: Exercise, AI Coach and Exercise Records are back (their .ajs videos stay out of
+//      res_e, as on the Watch Pro 2), and hidden apps come to its list (hidden.rs with 30 rows, Settings at 28;
+//      settings.rs wp3_settings_layout, header version 0x15)
+pub const STUB_VERSION: u32 = 70;
 pub const STUB_HIDE_APPS: u32 = 48;
 
 /// This stub has StubRam::volume (in 38 the byte is not cleared).

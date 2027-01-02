@@ -256,10 +256,12 @@ WP3_STUB_HEADER_EMBER_12 = struct.Struct("<4sI23I")
 WP3_STUB_HEADER_EMBER_13 = struct.Struct("<4sI24I")
 # version 0x14 embeds header version 6 (the notification hooks) the same way
 WP3_STUB_HEADER_EMBER_14 = struct.Struct("<4sI29I")
+# version 0x15 adds setlist_view's layout with the "Hidden apps" row (stub 70)
+WP3_STUB_HEADER_EMBER_15 = struct.Struct("<4sI30I")
 WP3_HEADERS = {1: WP3_STUB_HEADER, 2: WP3_STUB_HEADER_V2, 3: WP3_STUB_HEADER_V3, 4: WP3_STUB_HEADER_V4,
                5: WP3_STUB_HEADER_V5, 6: WP3_STUB_HEADER_V6,
                0x10: WP3_STUB_HEADER_EMBER, 0x11: WP3_STUB_HEADER_EMBER_11, 0x12: WP3_STUB_HEADER_EMBER_12,
-               0x13: WP3_STUB_HEADER_EMBER_13, 0x14: WP3_STUB_HEADER_EMBER_14}
+               0x13: WP3_STUB_HEADER_EMBER_13, 0x14: WP3_STUB_HEADER_EMBER_14, 0x15: WP3_STUB_HEADER_EMBER_15}
 # UTF-8 safe notification copy & iOS ANCS fixes (firmwares/fmc/wp3-stub/src/msg.rs)
 WP3_STOCK_MEMCPY = 0x101DDA9E
 WP3_MSG_BODY_OFF_FIX = (0x100B8080, bytes.fromhex("0b93"), bytes.fromhex("0b96"))
@@ -270,6 +272,8 @@ WP3_ANCS_TITLE_COPY_CALL = 0x1003A32C
 WP3_ANCS_REQ_ATTRS_CALL, WP3_STOCK_ANCS_WRITE_CP = 0x1003AB8A, 0x1003AA4C
 WP3_ANCS_DS_NOTIFY_CALL, WP3_STOCK_ANCS_DS_NOTIFY = 0x1003A854, 0x10039398
 WP3_FACE_COLOR = (0x101CF1E0, 0x101CF0EC)  # as FACE_COLOR_CALL
+# setlist_view (0x44)'s presenter descriptor (0x1021E25C): its layout at +0xC (model.rs settings_desc/layout)
+WP3_SETTINGS_DESC, WP3_SETTINGS_LAYOUT_STOCK = 0x1021E25C, 0x100A67E5
 # Ember's sites (docs/recon.md "Watch 3 Pro: Ember"), as CTRL_*, POST_CALL, SCROLL_BAR and ACCENT_* on the Watch Pro 2
 WP3_CTRL_VIEW, WP3_CTRL_PRESENTER = 1, 0x1005A471
 WP3_MUSIC_PRESENTERS = {MUSIC_VIEW: 0x10060A81, 0x10A: 0x10060A9D}  # the screen, the card next to the face
@@ -1013,6 +1017,8 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
             code += msg_hooks
     base = APP_VBASE + WP3_STUB_OFFSET
     if version >= 0x10:
+        # header 0x15: ember[11] is setlist_view's layout (patched below); the zip over ember[10:] takes only
+        # ember[10] (face_color), WP3_FACE_COLOR having one site
         ember = fields[18 if version >= 0x14 else 13 if version >= 0x13 else 12:]
         for at, size in zip(ember[7:], (16, 20)):
             if at % 4 or not base <= at <= base + len(stub) - size:
@@ -1110,6 +1116,9 @@ def add_stub_wp3(out: bytearray, stub: bytes, drop_views: tuple[str, ...] = (),
                 dropped.add(name)
         if unknown := set(drop_views) - dropped:
             raise ValueError(f"no stock view(s) {sorted(unknown)}")
+        if len(ember) > 11:  # header 0x15: setlist_view's layout gets the "Hidden apps" row
+            put(out, WP3_SETTINGS_DESC + 0xC, struct.pack("<I", WP3_SETTINGS_LAYOUT_STOCK),
+                struct.pack("<I", ember[11]))
         for (at, stock), hook in ((WP3_CARDS_READ, cards_read), (WP3_FONT_OPEN, font_open), (WP3_SLOT_FRAME, slot_frame)):
             put(out, at, thumb_bl(at, stock), thumb_bl(at, hook & ~1))
         for (at, stock), hook in zip((WP3_FACE_COLOR,), ember[10:]):
