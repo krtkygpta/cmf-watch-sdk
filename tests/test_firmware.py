@@ -37,7 +37,8 @@ def fake_stub(boot=0x1025A0A1, ble=0x1025A0C1, view_proc=0x1025A0E1, view_name=0
               entry=None, guard=None, types=None,
               proc_list=None, image_cf=None, image_unpack=None, source=None, wake=None, grid=None, emoji=None,
               cards_read=None, gone=None, gesture=None, push=None, ble_disconn=None, post=None, msg_hooks=None,
-              notes=None, ember=None, bat=None, music=None, activity=None, vibration=None, heart=None):
+              notes=None, ember=None, bat=None, music=None, activity=None, vibration=None, heart=None, ppg=None,
+              walk=None):
     """entry: a widget registry entry placed at WIDGET_AT; guard: a header version 2 with those five hooks; types: a
     header version 3 with that procedural widget table, placed at TYPES_AT; proc_list: its image list hook;
     image_cf, image_unpack: the image loader's hooks; source: the data source hook; wake: a header version 4 with the
@@ -53,7 +54,12 @@ def fake_stub(boot=0x1025A0A1, ble=0x1025A0C1, view_proc=0x1025A0E1, view_name=0
     table and the periodic battery report hook; music: a header version 24 with the music view's proc
     and the music widget's entry; activity: a header version 25 with the Activity
     view's proc and the grey activity widgets' create; vibration: a header version 26 with the motor hook and
-    "Custom" in Haptic: its rows and three hooks; heart: a header version 28 with the heart rate driver's hook."""
+    "Custom" in Haptic: its rows and three hooks; heart: a header version 28 with the heart rate driver's hook; ppg: a header version 29 with
+    continuous tracking's; walk: a header version 30 with its five hooks."""
+    if walk is not None:
+        ppg = ppg or 0
+    if ppg is not None:
+        heart = heart or 0
     if heart is not None:
         vibration = (vibration or ()) + (0,) * (7 - len(vibration or ()))
     if vibration is not None:
@@ -112,6 +118,10 @@ def fake_stub(boot=0x1025A0A1, ble=0x1025A0C1, view_proc=0x1025A0E1, view_name=0
         fields, version = fields + tuple(vibration), 26
     if heart is not None:
         fields, version = fields + (heart,), 28
+    if ppg is not None:
+        fields, version = fields + (ppg,), 29
+    if walk is not None:
+        fields, version = fields + tuple(walk), 30
     stub = bytearray(b"WP2S" + struct.pack(f"<I{len(fields)}I", version, *fields) + bytes(0x100 if types is None else 0x200))
     if types is not None:
         at = TYPES_AT - 0x1025A080
@@ -535,6 +545,26 @@ class FirmwareTest(unittest.TestCase):
             self.assertEqual(out[firmware.HEART_CALL - 0x10000000:][:4], firmware.thumb_bl(firmware.HEART_CALL, target))
         with self.assertRaises(ValueError):
             firmware.patch(STOCK, fake_stub(heart=0x10000001))  # a hook outside the stub
+
+    def test_v29_continuous_tracking(self):
+        for hook, target in ((0, firmware.STOCK_PPG), (0x1025A0C1, 0x1025A0C0)):
+            out = firmware.patch(STOCK, fake_stub(ppg=hook))
+            for at in firmware.PPG_CALLS:
+                self.assertEqual(out[at - 0x10000000:][:4], firmware.thumb_bl(at, target))
+        with self.assertRaises(ValueError):
+            firmware.patch(STOCK, fake_stub(ppg=0x10000001))  # a hook outside the stub
+
+    def test_v30_walk(self):
+        sites = [(at, stock, firmware.thumb_bl) for at, stock in firmware.WALK_CALLS]
+        sites.append((firmware.WALK_SAVE_TAIL, firmware.WALK_CALLS[-1][1], firmware.thumb_b_w))
+        hooks = [0x1025A0A1 + 4 * i for i in range(5)]
+        for walk, targets in (((0,) * 5, [s for _, s, _ in sites]), (hooks, [h & ~1 for h in hooks + hooks[-1:]])):
+            out = firmware.patch(STOCK, fake_stub(walk=walk))
+            for (at, _, jump), target in zip(sites, targets):
+                self.assertEqual(out[at - 0x10000000:][:4], jump(at, target))
+        for bad in ((*hooks[:4], 0), (*hooks[:4], 0x10000001)):  # one is missing; one is outside the stub
+            with self.assertRaises(ValueError):
+                firmware.patch(STOCK, fake_stub(walk=bad))
 
     def test_drop_views_and_widgets(self):
         cinder = build.load(paths.ROOT / "firmwares/cinder")["wp2"]
@@ -1147,6 +1177,17 @@ class FirmwareTest(unittest.TestCase):
         struct.pack_into("<I", v12, 8 + 4 * 22, hook(0))
         at, _ = firmware.WP3_FACE_COLOR
         self.assertEqual(firmware.patch_wp3(STOCK_WP3, bytes(v12))[at - 0x10000000:][:4], firmware.thumb_bl(at, hook(0) & ~1))
+        # version 0x14: the crown click (0x13) and the notifications sit before Ember's own
+        v14 = bytearray(v12)
+        struct.pack_into("<I", v14, 4, 0x14)
+        struct.pack_into("<6I", v14, 8 + 4 * 12, *map(hook, range(6)))
+        v14[8 + 4 * 18:8 + 4 * 29] = v12[8 + 4 * 12:8 + 4 * 23]
+        new = firmware.patch_wp3(STOCK_WP3, bytes(v14))
+        self.check_wp3_msg(new, [hook(i) for i in range(1, 6)])
+        key = firmware.WP3_KEY_REPORT_CALL
+        self.assertEqual(new[key - 0x10000000:][:4], firmware.thumb_b_w(key, hook(0) & ~1))
+        self.assertEqual(new[at - 0x10000000:][:4], firmware.thumb_bl(at, hook(0) & ~1))
+        self.assertEqual(views(new), player)
         # the deleted stock apps: their views get the gone proc, their widgets leave the registry's copy
         less = firmware.patch_wp3(STOCK_WP3, bytes(stub), drop_views=("calc_view",), keep_widgets=(1, 20), res_e_version=77)
         self.assertEqual({k: v for k, v in views(less).items() if v != views(out)[k]}, {0xCD: (hook(4), 0)})
@@ -1186,6 +1227,21 @@ class FirmwareTest(unittest.TestCase):
                                            firmware.WP3_WGT_LITERAL, firmware.WP3_WGT_BOUND)]
         for a, b in changed:
             self.assertTrue(any(s <= a < s + 16 or a <= s < b for s in sites), f"unexpected change at {a:#x}")
+
+    @skipUnless(STOCK_WP3 is not None, "needs the stock jx402_08 1.0.1.77 app.bin (or WP3_STOCK_APP)")
+    def test_wp3_v5_instant_crown_click(self):
+        v4 = wp3_stub_v4(size=0x200)
+        off = firmware.WP3_KEY_REPORT_CALL - 0x10000000
+        orig = firmware.thumb_b_w(firmware.WP3_KEY_REPORT_CALL, firmware.WP3_STOCK_TIMER_START)
+        self.assertEqual(STOCK_WP3[off:off + 4], orig)
+        plain = firmware.patch_wp3(STOCK_WP3, v4)
+        self.assertEqual(plain[off:off + 4], orig)
+        v5 = bytearray(v4)
+        struct.pack_into("<I", v5, 4, 5)
+        hook = 0x102BD2E1
+        struct.pack_into("<I", v5, 8 + 4 * 12, hook)
+        out = firmware.patch_wp3(STOCK_WP3, bytes(v5))
+        self.assertEqual(out[off:off + 4], firmware.thumb_b_w(firmware.WP3_KEY_REPORT_CALL, hook & ~1))
 
     def test_wp3_v3_constants_match_the_model(self):
         m = MODEL_WP3
@@ -1407,6 +1463,41 @@ class FirmwareTest(unittest.TestCase):
     def test_stage_nor_too_big(self):
         with self.assertRaises(ValueError):
             firmware.stage_nor(b"\0" * 0x400000, b"\1" * 0x34B001)
+
+    def check_wp3_msg(self, out, hooks):
+        for at, _, new in (firmware.WP3_MSG_BODY_OFF_FIX, firmware.WP3_MSG_BLE_TITLE_LIMIT,
+                           firmware.WP3_MSG_DETAIL_TITLE_WRAP):
+            self.assertEqual(out[at - 0x10000000:at - 0x10000000 + len(new)], new, hex(at))
+        for at, hook in zip((firmware.WP3_MSG_TITLE_COPY_CALL, firmware.WP3_MSG_BODY_COPY_CALL,
+                             firmware.WP3_ANCS_TITLE_COPY_CALL, firmware.WP3_ANCS_REQ_ATTRS_CALL,
+                             firmware.WP3_ANCS_DS_NOTIFY_CALL), hooks):
+            self.assertEqual(out[at - 0x10000000:at - 0x10000000 + 4], firmware.thumb_bl(at, hook & ~1), hex(at))
+
+    @skipUnless(STOCK_WP3 is not None, "needs JX402_w3pro_V1.0.1.77.bin")
+    def test_wp3_v6_msg_and_ancs_sites(self):
+        wp3 = STOCK_WP3
+        for at, old, _ in (firmware.WP3_MSG_BODY_OFF_FIX, firmware.WP3_MSG_BLE_TITLE_LIMIT,
+                           firmware.WP3_MSG_DETAIL_TITLE_WRAP):
+            self.assertEqual(wp3[at - 0x10000000:at - 0x10000000 + len(old)], old, hex(at))
+        for at, target in ((firmware.WP3_MSG_TITLE_COPY_CALL, firmware.WP3_STOCK_MEMCPY),
+                           (firmware.WP3_MSG_BODY_COPY_CALL, firmware.WP3_STOCK_MEMCPY),
+                           (firmware.WP3_ANCS_TITLE_COPY_CALL, firmware.WP3_STOCK_MEMCPY),
+                           (firmware.WP3_ANCS_REQ_ATTRS_CALL, firmware.WP3_STOCK_ANCS_WRITE_CP),
+                           (firmware.WP3_ANCS_DS_NOTIFY_CALL, firmware.WP3_STOCK_ANCS_DS_NOTIFY)):
+            self.assertEqual(wp3[at - 0x10000000:at - 0x10000000 + 4], firmware.thumb_bl(at, target), hex(at))
+        v6 = bytearray(firmware.WP3_STUB_HEADER_V6.size + 0x120)
+        base = firmware.APP_VBASE + firmware.WP3_STUB_OFFSET
+        hooks = (base + 0xE5, base + 0xE9, base + 0xED, base + 0xF1, base + 0xF5)
+        struct.pack_into("<4sI18I", v6, 0, b"WP3S", 6,
+                         base + 0x91, base + 0x95, base + 0x99, base + 0x9D, base + 0xA1,
+                         base + 0xA5, base + 0xA9, base + 0xAD, base + 0xB0,
+                         base + 0xB5, base + 0xB9, base + 0xC0,
+                         base + 0xE1, *hooks)
+        struct.pack_into("<BBHII5I", v6, 0xC0, firmware.WP3_WGT_ID, 0, 0, 0,
+                         base + 0x101, base + 0x105, base + 0x109, base + 0x10D, base + 0x111, base + 0x115)
+        out = bytearray(wp3)
+        firmware.add_stub_wp3(out, bytes(v6))
+        self.check_wp3_msg(out, hooks)
 
 
 if __name__ == "__main__":

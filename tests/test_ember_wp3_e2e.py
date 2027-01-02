@@ -10,6 +10,7 @@ from unittest import mock, skipUnless
 
 from tests import test_music_e2e as media
 from tests.e2e import harness
+from tests.test_ancs_e2e import check_messages
 from tests.test_demo_e2e import save_png
 from tests.test_ember_e2e import shade_clock, starts_at
 from tests.test_wfguard_e2e import wp3_preview
@@ -26,7 +27,11 @@ ACCENT_CHOICE = STUB_RAM + 0xD4D  # StubRam::accent_choice
 FACES = 0x38026CAC  # as in tests/test_ember_e2e.py
 HOUR_FORMAT, GET_CHILD = 0x3800A393, 0x101E66BB  # docs/hour-format.md; lv_obj_get_child
 DISPLAYWORKQ = 0x38017B10
-ADDRESSES = dict(OS_MUTEX_LOCK=0x101DBA7F, CURRENT_THREAD=0x3805DC1C, OPEN_VIEW=0x1019DEB1, STUB_RAM=STUB_RAM)
+HIDDEN, ICONS = b"/NAND:/wp2apps/hide.cfg", b"/NAND:/wp2apps/icons.cfg"
+LOADER_VIEW = 0x147
+FS = dict(FS_OPEN=0x10115F19, FS_CLOSE=0x101160C9, FS_READ=0x10116121, FS_SEEK=0x101161D9, FS_WRITE=0x1011617D,
+          FS_SYNC=0x101162D9)
+ADDRESSES = dict(FS, OS_MUTEX_LOCK=0x101DBA7F, CURRENT_THREAD=0x3805DC1C, OPEN_VIEW=0x1019DEB1, STUB_RAM=STUB_RAM)
 
 
 def fixtures(run, res_e: bytes):
@@ -243,9 +248,35 @@ class EmberWp3Test(unittest.TestCase):
         self.assertEqual(choice(), 0)
         self.no_faults()
 
+    def test_crown_click(self):
+        """A press acts at once, and after the stock's 350 ms when the double press has a shortcut."""
+        emu = self.emu
+        waited = []
+        for action in (0, 1):  # the crown's double press: nothing, then a function (docs/recon.md "Crown click")
+            emu.poke(0x3800DF40 + 8, bytes([2, 0, action, 0]))
+            n = len(emu.uart())
+            emu.send("c 1", "c 0", pause=1.5)
+            log = emu.uart()[n:]
+            up, key = (int(re.search(rf"\[(\d+)\]\[os\]\[I\]\[\d+\]: {what}", log)[1])
+                       for what in ("type: 1, code:1, value:0", "view_key:16 - 0x4000001"))
+            waited.append(key - up)
+            self.button()
+        self.assertLess(waited[0], 60)
+        self.assertGreater(waited[1], 300)
+        self.no_faults()
+
+    def test_notifications(self):
+        """As tests/test_ancs_e2e.py on this watch."""
+        notify = struct.unpack_from("<I", APP.read_bytes(), firmware.WP3_STUB_OFFSET + 8 + 4 * 17)[0]  # Header.ancs_ds_notify
+        self.emu.poke(0x3800B39C, b"\xFF" * 32)  # the apps the phone lets through, a bit per type
+        check_messages(self, self.emu, notify, 0x3800A370 + 0x626C)
+        self.emu.sleep(3)
+        self.shot("popup")
+        self.no_faults()
+
     def test_stock_apps(self):
         """The deleted ones are gone from the List and the Grid (frames), and their views go back at once."""
-        emu, (gone, kept) = self.emu, ((0x6A, 0xCD), (0xF6, 0x81, 0x61, 0x1C))
+        emu, (gone, kept) = self.emu, ((0xCD,), (0x6A, 0xF6, 0x81, 0x61, 0x1C))
         self.button()
         self.on(LIST_VIEW)
         self.shot("0-list")
@@ -274,13 +305,127 @@ class EmberWp3Test(unittest.TestCase):
         self.assertGreater(sum(max(at(x, y)) > 60 for x in range(0, 466, 4) for y in range(0, 466, 4)), 200)
         self.no_faults()
 
+    def hold(self, x, y):
+        self.emu.send(f"t 1 {x} {y}", pause=1.5)
+        self.emu.send(f"t 0 {x} {y}", pause=2)
+
+    def settings_end(self):
+        self.emu.call(harness.OPEN_VIEW, SETTINGS_VIEW, 0)
+        self.emu.sleep(2)
+        for _ in range(14):
+            harness.swipe(self.emu, 233, 400, 233, 120, pause=0.4)
+        self.emu.sleep(2)
+        self.on(SETTINGS_VIEW)
+
+    def test_hidden_apps(self):
+        """Hide on a long press in the List and in the Grid, back in Settings > Hidden apps (docs/firmwares.md)."""
+        emu = self.emu
+        mask = lambda: int.from_bytes(harness.read_file(emu, HIDDEN, 8) or b"", "little")
+        self.button()
+        self.on(LIST_VIEW)
+        self.shot("0-list")
+        self.hold(200, 235)  # Exercise, after "Apps"
+        self.on(LOADER_VIEW)
+        self.shot("1-sheet")
+        self.tap(233, 284, pause=3)
+        self.on(LIST_VIEW)
+        self.assertEqual(mask(), 1)
+        self.shot("2-list")
+        self.hold(200, 235)  # AI Coach has its place
+        self.on(LOADER_VIEW)
+        self.shot("3-sheet")
+        self.tap(233, 394, pause=2)  # Cancel
+        self.on(LIST_VIEW)
+        self.button()
+        emu.call(harness.OPEN_VIEW, GRID_VIEW, 0)
+        emu.sleep(2)
+        self.tap(233, 330)
+        self.button()
+        self.button()
+        self.on(LIST_VIEW)
+        self.shot("4-grid")
+        self.hold(233, 233)
+        self.on(LOADER_VIEW)
+        self.shot("5-grid-sheet")
+        self.tap(233, 284, pause=3)
+        self.on(LIST_VIEW)
+        hidden = mask()
+        self.assertEqual((hidden & 1, hidden.bit_count()), (1, 2))
+        self.shot("6-grid")
+        self.button()
+        self.settings_end()
+        self.shot("7-settings")
+        self.tap(233, 146, pause=3)
+        self.on(LOADER_VIEW)
+        self.shot("8-hidden-apps")
+        for left in (hidden & ~1, 0):
+            self.tap(233, 180, pause=3)
+            self.assertEqual(mask(), left)
+        self.shot("9-none")
+        self.button()
+        self.button()
+        self.on(LIST_VIEW)
+        self.shot("10-grid")
+        self.no_faults()
+
+    def test_hidden_installed(self):
+        """An installed app: its sheet has "Hide" too, and its name comes back from Settings > Hidden apps."""
+        emu, hello = self.emu, (paths.ROOT / "target/hello.wp2app").read_bytes()
+        for at in range(0, len(hello), 256):
+            harness.write_file(emu, b"/NAND:/wp2apps/0.pkg", at, hello[at:at + 256], create=not at)
+        self.button()
+        self.on(LIST_VIEW)
+        self.shot("0-list")
+        self.hold(200, 130)  # Hello, before "Apps"
+        self.on(LOADER_VIEW)
+        harness.swipe(emu, 233, 400, 233, 60, pause=2)  # Widget and Page are before it
+        self.shot("1-sheet")
+        self.tap(233, 162, pause=3)
+        self.on(LIST_VIEW)
+        self.assertEqual(harness.read_file(emu, HIDDEN, 8), (1 << 32).to_bytes(8, "little"))
+        self.shot("2-list")
+        self.button()
+        self.settings_end()
+        self.tap(233, 146, pause=3)
+        self.on(LOADER_VIEW)
+        self.shot("3-hidden-apps")
+        self.tap(233, 180, pause=3)
+        self.assertEqual(harness.read_file(emu, HIDDEN, 8), bytes(8))
+        self.button()
+        self.button()
+        self.on(LIST_VIEW)
+        self.shot("4-list")
+        self.no_faults()
+
+    def test_icon_type(self):
+        """Settings > Icon type steps in place and the app list takes it (frames)."""
+        emu = self.emu
+        for kind in (1, 2, 0):  # Accent, Stock, FMC
+            self.settings_end()
+            before = self.shot("before")
+            self.tap(233, 282, pause=2)
+            self.on(SETTINGS_VIEW)
+            after = self.shot(f"{kind}-settings")
+            self.assertTrue(any(before(x, y) != after(x, y) for x in range(90, 200) for y in range(290, 325)), "the same name")
+            self.assertEqual(harness.read_file(emu, ICONS, 1), bytes([kind]))
+            self.button()
+            self.button()
+            self.on(LIST_VIEW)
+            at = self.shot(f"{kind}-list")
+            colored = sum(max(c) - min(c) > 40 for c in (at(x, y) for x in range(16, 110, 2) for y in range(190, 276, 2)))
+            (self.assertLess if kind == 2 else self.assertGreater)(colored, 100)  # Exercise's icon
+            self.button()
+        self.no_faults()
+
     def test_player(self):
         """As tests/test_player_e2e.py on this watch: its own properties, its Quick Gestures setting (0xBB)."""
         emu, view = self.emu, 0x90
         ids = dict(S=STUB_RAM, VOL=STUB_RAM + 0xFE0, REC=STUB_RAM + 0xFE8, UX2SYS_GETTERS=0x10220DE4, PHONE_LINK=0x34,
                    MEDIA_AVAILABLE=0x53, MEDIA_PLAYING=0x54, MEDIA_CMD=0x55, MEDIA_INFO=0x56, VOLUME=0x57)
         self.enterContext(mock.patch.multiple(media, **ids))
-        proc = struct.unpack_from("<I", APP.read_bytes(), firmware.WP3_STUB_OFFSET + 0x5C)[0]
+        app, at = APP.read_bytes(), firmware.WP3_STUB_OFFSET
+        header = firmware.WP3_HEADERS[struct.unpack_from("<I", app, at + 4)[0]]
+        proc = header.unpack_from(app, at)[2 + 18 + 9]  # Ember.music
 
         def repaint():
             emu.call(0x101D5721, view)  # posts PAINT, as the launcher does on the phone's media events (0xD3)

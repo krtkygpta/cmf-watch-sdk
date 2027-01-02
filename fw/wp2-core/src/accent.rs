@@ -434,29 +434,21 @@ fn runs(icon: &[u8]) -> impl Iterator<Item = u8> + '_ {
 /// The side of the baked icons (`scripts/icon-bake`: 96 px).
 pub const ICON_SIDE: usize = 96;
 
-/// Blits a baked icon through `table` into a decoded RGB565+alpha picture of `side` px (the Watch 3 Pro's Grid
-/// decodes its icons at 160 px: nearest neighbour up from the baked 96, streamed, no copy in between).
+/// A baked icon through `table` into a decoded RGB565+alpha picture of `side` px (the Watch 3 Pro's Grid has its icons
+/// at 160 px: the nearest pixel of our 96).
 fn blit(px: &mut [u8], icon: &[u8], table: &[u16; 16], side: usize) {
-    if side == ICON_SIDE {
-        for (p, c) in px.chunks_exact_mut(3).zip(runs(icon)) {
-            p[..2].copy_from_slice(&table[usize::from(c)].to_le_bytes());
+    let mut from = runs(icon);
+    let (mut line, mut lines) = ([0u8; ICON_SIDE], 0);
+    for (y, row) in px.chunks_mut(side.max(1) * 3).enumerate() {
+        while lines <= y * ICON_SIDE / side {
+            line.fill_with(|| from.next().unwrap_or(u8::MAX));
+            lines += 1;
         }
-        return;
-    }
-    let mut it = runs(icon);
-    let mut cur = it.next();
-    let mut src = 0usize; // the source pixel `cur` is, row-major in the baked icon
-    let mut dst = 0usize; // the destination pixel being written, row-major in the picture
-    for p in px.chunks_exact_mut(3) {
-        let want = (dst / side) * ICON_SIDE / side * ICON_SIDE + (dst % side) * ICON_SIDE / side;
-        while src < want {
-            cur = it.next();
-            src += 1;
+        for (x, p) in row.chunks_exact_mut(3).enumerate() {
+            if let Some(c) = table.get(usize::from(line[x * ICON_SIDE / side])) {
+                p[..2].copy_from_slice(&c.to_le_bytes());
+            }
         }
-        if let Some(c) = cur {
-            p[..2].copy_from_slice(&table[usize::from(c)].to_le_bytes());
-        }
-        dst += 1;
     }
 }
 
@@ -599,30 +591,20 @@ pub fn stencil(px: &mut [u8], color: u16, icon: &[u8]) {
     }
 }
 
-/// The Watch 3 Pro's indexed pictures (resource type 0x2B: a 256-entry RGBA palette, then a byte of index a
-/// pixel; verified against the stock `bt_watch.res`). 1024 bytes of palette, then the pixels.
+/// The Watch 3 Pro's indexed pictures (resource type 0x2B: 256 colors of b, g, r, a, then a byte of index a
+/// pixel): the bytes of the palette.
 pub const INDEXED_PALETTE: usize = 1024;
 
-/// Whether `px` is such a picture at the baked 96 px: the palette's transparent entry first (its alpha byte 0),
-/// then 9216 indices. Anything else is left alone rather than painted over.
-fn indexed(px: &[u8]) -> bool {
-    px.len() >= INDEXED_PALETTE + ICON_SIDE * ICON_SIDE && px[3] == 0
-}
-
-/// An app's icon in place of an indexed picture, through `table`: the palette becomes entry 0 transparent (the
-/// stock's corners stay transparent, told by its own index 0) and entries 1..=16 the table; each pixel keeps
-/// the stock's transparent-or-not and takes the baked icon's step. Edge antialiasing flattens to the baked
-/// icon's own steps, as the palette has no per-pixel alpha.
+/// An app's icon in place of an indexed picture, through `table`: color 0 stays transparent, with the stock's pixels of it
+/// (the corners), and colors 1..=16 are the table's.
 fn paint_indexed_table(px: &mut [u8], icon: &[u8], table: &[u16; 16]) {
-    if !indexed(px) {
+    if px.len() != INDEXED_PALETTE + ICON_SIDE * ICON_SIDE {
         return;
     }
-    let mut pal = [0u8; 4];
-    pal.copy_from_slice(&px[0..4]);
-    px[0..4].copy_from_slice(&[pal[0], pal[1], pal[2], 0]);
+    px[3] = 0;
     for (i, c) in table.iter().enumerate() {
         let [r, g, b] = rgb888(*c);
-        px[4 * (i + 1)..4 * (i + 1) + 4].copy_from_slice(&[r as u8, g as u8, b as u8, 255]);
+        px[4 * (i + 1)..4 * (i + 1) + 4].copy_from_slice(&[b as u8, g as u8, r as u8, 255]);
     }
     for (at, c) in px[INDEXED_PALETTE..INDEXED_PALETTE + ICON_SIDE * ICON_SIDE].iter_mut().zip(runs(icon)) {
         if *at != 0 {
@@ -647,26 +629,26 @@ pub fn paint_accent_indexed(px: &mut [u8], icon: &[u8], accent: u16) {
     paint_indexed_table(px, icon, &accent_table(colors, accent));
 }
 
-/// [`repaint`] for an indexed picture: each palette entry that is the stock accent blended with white takes
-/// the user's accent instead (its alpha stays). The Watch 3 Pro's pairing picture is one of these, orange
-/// included; greys decompose to themselves.
+/// [`repaint`] for an indexed picture with the stock accent in its palette: each color on the way from it to white takes
+/// the user's accent instead, its alpha stays.
 pub fn repaint_indexed(px: &mut [u8], to: impl FnOnce() -> (u16, u16)) {
-    if !indexed(px) {
-        return;
-    }
-    let to = to();
-    let (from, new) = (rgb888(STOCK), rgb888(to.0));
-    for e in px[..INDEXED_PALETTE].chunks_exact_mut(4) {
-        if e[3] == 0 {
-            continue;
-        }
-        let [r, g, b] = [i32::from(e[0]), i32::from(e[1]), i32::from(e[2])];
-        // as in `repaint`: c = a * accent + w * white, by red and blue; green tells whether that is what it is
+    let Some(colors) = px.get_mut(..INDEXED_PALETTE) else { return };
+    let from = rgb888(STOCK);
+    // as in `repaint`: a * accent + w * white
+    let parts = |e: &[u8]| {
+        let [b, g, r] = [e[0], e[1], e[2]].map(i32::from);
         let a = ((r - b) * 255 / (from[0] - from[2])).max(0);
         let w = r - a * from[0] / 255;
-        if b <= r + 16 && (g - a * from[1] / 255 - w).abs() <= 24 {
+        (e[3] != 0 && b <= r + 16 && (g - a * from[1] / 255 - w).abs() <= 24).then_some((a, w))
+    };
+    if !colors.chunks_exact(4).any(|e| parts(e).is_some_and(|(a, _)| a >= 240)) {
+        return;
+    }
+    let new = rgb888(to().0);
+    for e in colors.chunks_exact_mut(4) {
+        if let Some((a, w)) = parts(e) {
             for i in 0..3 {
-                e[i] = ((a * new[i] + w * 255) / 255).clamp(0, 255) as u8;
+                e[2 - i] = (a * new[i] / 255 + w).clamp(0, 255) as u8;
             }
         }
     }
@@ -818,7 +800,8 @@ mod tests {
         assert_eq!(at(3, 0), 0x1111, "src x=1 is still index 0");
         assert_eq!(at(4, 0), 0x2222, "src x=2 is index 1");
         assert_eq!(at(30, 0), 0x1111, "src x=18 is index 0 again");
-        assert_eq!(at(0, 2), 0x1111, "src row 1 is index 0");
+        assert_eq!((at(0, 1), at(4, 1)), (0x1111, 0x2222), "src row 0 again");
+        assert_eq!(at(4, 2), 0x1111, "src row 1 is index 0");
         assert_eq!(at(159, 159), 0x1111);
         // at the baked side it is the plain blit
         let mut px = vec![0u8; 96 * 96 * 3];
@@ -853,11 +836,11 @@ mod tests {
         let mut px = vec![0u8; INDEXED_PALETTE + ICON_SIDE * ICON_SIDE];
         px[3] = 0;
         let [r, g, b] = rgb888(STOCK);
-        px[4..8].copy_from_slice(&[r as u8, g as u8, b as u8, 0xFE]);
+        px[4..8].copy_from_slice(&[b as u8, g as u8, r as u8, 0xFE]);
         px[8..12].copy_from_slice(&[0x40, 0x40, 0x40, 0xFF]);
         repaint_indexed(&mut px, || (0x267C, 0));
         let [tr, tg, tb] = rgb888(0x267C);
-        assert_eq!(&px[4..7], &[tr as u8, tg as u8, tb as u8], "the accent entry took the user's");
+        assert_eq!(&px[4..7], &[tb as u8, tg as u8, tr as u8], "the accent entry took the user's");
         assert_eq!(&px[8..11], &[0x40, 0x40, 0x40], "the grey stayed");
     }
 

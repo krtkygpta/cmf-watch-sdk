@@ -112,8 +112,8 @@ from `/NAND:/wp2apps` to `/NAND2:/wp2apps`. From then on installs, data and widg
 goes on. The loader (`L.pkg`), shell and settings files stay on `/NAND:`.
 
 An older App Loader would look for the apps on `/NAND:`, so such a firmware carries its own (`res_e = { "L.pkg" = … }`):
-the stub puts it in place of an installed one with a lower package version, or of none. That version is 11: 2 came with
-the volume, 3 with the hour format, 5 with hiding stock apps, 6 with stub 44's slides (4 was a draft of them), 7 with stub 45's alarms, 8 with ongoing activities, 9 with hiding installed apps, 10 with custom vibration, 11 with a chosen accent drawn as it is (`loader_version` in `scripts/build-fw`); raise it when the firmware needs a newer loader. One with the same or a
+the stub puts it in place of an installed one with a lower package version, or of none. That version is 13: 2 came with
+the volume, 3 with the hour format, 5 with hiding stock apps, 6 with stub 44's slides (4 was a draft of them), 7 with stub 45's alarms, 8 with ongoing activities, 9 with hiding installed apps, 10 with custom vibration, 11 with a chosen accent drawn as it is, 12 with workouts and the forecast for apps, 13 with hidden apps on the Watch 3 Pro (`loader_version` in `scripts/build-fw`); raise it when the firmware needs a newer loader. One with the same or a
 higher version, from the store, stays.
 
 Stub 37 was Ember's alone and 38 every other firmware's, without the volume: a loader asks `layout::has_volume(version)`
@@ -177,10 +177,10 @@ The state is a u64 in `/NAND:/wp2apps/hide.cfg` (`wp2_core::hidden`): a bit per 
 list. An update of an app keeps it hidden; when it is deleted, or another app takes its slot, the bit goes (`ble.rs`
 `drop_data`, the loader's Delete). There is no new hook: `app_rows` and `grid_apps` leave the hidden ones out, and a firmware
 takes the Settings row with `settings_layout: Some(settings::wp2_settings_layout_hidden)`. The loader takes the stock icons
-and names (in the watch's language) from the stock list's own scene. FMC does not have it. On the Watch 3 Pro (Ember and
-Flint from stub 61) the same file serves its 30 rows (Settings at 28), the stub reads it at every layout of the List and
-the Grid (`applist::app_rows_hide` / `app_grid_hide`), a long press on a stock row or icon offers "Hide", and the
-"Hidden apps" row is setlist_view's 16th (stub 61, header 0x13; `settings.rs` in the Ember WP3 stub). e2e:
+and names (in the watch's language) from the stock list's own scene. FMC does not have it. Ember has it on the
+Watch 3 Pro too (stub 70, header 0x15, loader 13): 30 stock rows with Settings at 28, left out by `applist::app_rows` and
+`app_grid` of FMC's Watch 3 Pro stub, and the row in Settings from `settings.rs` of Ember's. The loader offers "Hide" there
+only when the stub has that row, as FMC's list on the Watch 3 Pro has app rows but hides nothing. e2e:
 tests/test_hidden_apps_e2e.py (WP2), tests/test_ember_wp3_e2e.py (WP3).
 
 Watch 3 Pro (FMC, stub 21): the List style always shows a row per installed app first, with its package icon and its
@@ -219,7 +219,11 @@ and 25, two of 24:
   and the other digits (`num*`, `nm*`: stopwatch, timer) stay the stock's. `scripts/font-bake FIGOS GOOGLESANS` draws `fw/fonts` and the quick settings' own font and icons again.
 - `accent: Some(&accent::HOOKS)`: the stock's orange is the user's accent, or the face's color in figOS's soft tones (docs/accent-color.md
   "Ember: the whole system"). The App Loader answers apps in the same tones.
-- The same picture hook puts our icons over the stock's (Watch Pro 2, stubs 51 and 60; the Watch 3 Pro too, stub 62):
+- `ppg: Some(ppg::wp2_ppg)` (Watch Pro 2, Ember and Cinder, stub 62, header 29; the stock's sleep and stress and the fast read stub 63; its background checks stub 64; activity, goals and SpO2 stub 65): Settings > Continuous tracking and its
+  sensor recorder (docs/recon-health.md "Beat intervals").
+- `walk_*` (Watch Pro 2, FMC and Ember, stub 66, header 30): a walk or a run the watch offers to record counts from where it
+  began (docs/recon.md "Workout detection"). Cinder has no workouts and leaves them out.
+- The same picture hook puts our icons over the stock's (Watch Pro 2, stubs 51 and 60; the Watch 3 Pro too, stub 70):
   in the app list and the Grid, by "Icon type" in Settings (`icon_menu.rs` there, a row here; stub 60; one byte in
   `/NAND:/wp2apps/icons.cfg`, no file = FMC):
   Accent, Hugeicons Stroke Rounded glyphs tinted by the system accent (`fw/icons/mine`;
@@ -257,35 +261,28 @@ and 25, two of 24:
   `icon_menu::wp2_icon_gone_view` here (it dispatches `0x8C` to "Icon type" and the rest to Activity's). One byte
   in `/NAND:/wp2apps/rings.cfg`: bit 0 arcs, bit 1 accent.
 
-On the Watch 3 Pro (`wp3-stub`, stub header 0x13) it is FMC's Watch 3 Pro stub plus the quick settings, the player, the accent, the
+On the Watch 3 Pro (`wp3-stub`, stub header 0x15) it is FMC's Watch 3 Pro stub plus the quick settings, the player, the accent, the
 scroll bar, the page dots, the slot frame and the text fonts, out of the same sources as on the Watch Pro 2:
 `fw/wp2-stub/src/{shade,music,accent,scrollbar,dots,frame,font}.rs` take everything that differs between the watches from the
 stub's own `stock.rs`. `[wp3]` in `firmware.toml` takes `drop_views`, `keep_widgets`, `res_e` and `fonts` as `[wp2]` does.
 What is different there:
 
 - The same stock apps are deleted, but the Recorder stays: on this watch the app API has no files (docs/abi-1.4.md
-  "Watch models"), so no app could take its place. Exercise, AI Coach and Exercise Records stay too (stub 61) —
-  their views leave `drop_views` and rows 0/1/2 join `KEEP` — without their `.ajs` videos, as on the Watch Pro 2:
-  `res_e` still carries only the fonts, and `sport_prepartion_view` carries on without `/NAND:E/<n>.ajs`.
+  "Watch models"), so no app could take its place. Exercise, AI Coach and Exercise Records stay too (since stub 70),
+  without their `.ajs` videos, as on the Watch Pro 2: `sport_prepartion_view` carries on without `/NAND:E/<n>.ajs`.
   Left are Exercise, AI Coach, Exercise Records, Heart Rate, Blood Oxygen, Active Score, Activity, Sleep, Stress,
   Recorder, Phone Call, Music, Stopwatch, Timers, Alarms, Find My Phone and Settings, in the List and in the Grid,
-  where the installed apps have their icons too (`KEEP` in the stub, `applist::app_rows_hide` and
-  `app_grid_hide` in FMC's, with the hidden mask). There is no sport widget in this watch's registry (ids 0..23);
+  where the installed apps have their icons too (`KEEP` in the stub, `applist::app_rows` and
+  `app_grid` in FMC's). There is no sport widget in this watch's registry (ids 0..23);
   the cards of Exercise and AI Coach are views, kept by leaving them out of `drop_views`.
-- "Icon type" (stub 62): a 17th Settings row (below "Hidden apps", stub 61) cycles Accent/FMC/Stock in place -
-  one tap, the subtitle follows, and the loader writes `icons.cfg` and pops back (`ICON_TYPE_TAP`). The app
-  list's icons are mostly indexed pictures here (resource type 0x2B: a 256-entry RGBA palette then a byte of
-  index a pixel; PIC851..880), painted through their palette (`accent::paint_indexed`), the Grid's are their
-  own 160 px pictures (PIC881..910, `accent::paint_at` upscales the baked 96). The fifteen rows that have a
-  baked icon are ours in Accent and FMC; the other fifteen keep the stock's, repainted in the accent. The
-  Settings rows' glyphs stay the stock's here (no baked set for them on this watch yet). The stub carries
-  both baked sets now, so `WP3_STUB_MAX` is 0x38000 (232 KiB; the partition's tail after app.bin is 0x8DD80).
-- The accent reaches more of the stock UI (stub 62): every `b.w` tail call of the `lv_obj_set_style_*` wrappers
-  to `lv_obj_set_local_style_prop` (51 sites) and of the `lv_style_set_*` wrappers to
-  `lv_style_set_prop_internal` (22), where 8 and 1 were hooked before. The hooks swap only the stock accent
-  literal, so other values pass through; this is what made the Bluetooth pairing popup follow the accent here,
-  as it does on the Watch Pro 2 (it stayed the stock orange). Indexed pictures in general now take the
-  palette repaint too (`accent::repaint_indexed`).
+- "Icon type" (stub 70) is a row below "Hidden apps" that steps through the three types itself, without a screen
+  (`settings.rs`). The list's icons are indexed pictures (docs/recon.md "Watch 3 Pro indexed pictures"), painted
+  through their palette; the Grid's are pictures of their own, 160 px, where ours are drawn scaled up from 96. Fifteen of the 30
+  apps have an icon of ours, the rest keep the stock's. The glyphs of Settings stay the stock's. With both icon sets the
+  stub needs `WP3_STUB_MAX` 0x38000 (0x8DD80 bytes follow the stock app.bin).
+- The accent hooks are at every `b.w` of the `lv_obj_set_style_*` (51) and `lv_style_set_*` (22) wrappers, as on the Watch
+  Pro 2 (stub 70; 8 and 1 before): the Bluetooth pairing popup follows the accent too. Indexed pictures with the
+  accent in their palette take it as well (`accent::repaint_indexed`).
 - Messages are in `sans36` at 2 bits a pixel, made of `font36`'s letters.
 - No `/NAND2:`: this watch has 31 MB for apps already, and its stock has a `/NAND2:` of its own, the Recorder's. No
   loader in res_e: it is at the end of app.bin.

@@ -23,21 +23,13 @@ pub const LAUNCH_PICK: u8 = 0x3E;
 pub const LAUNCH_HIDDEN: u8 = 0x3D;
 // StubRam.launch: "Custom" in the stock's Haptic (stub 54): the loader shows its screen
 pub const LAUNCH_VIBRATION: u8 = 0x3C;
-// StubRam.launch: a tap on the Watch 3 Pro's "Icon type" Settings row (stub 62): the loader cycles the type
-// and pops back (there, unlike on the Watch Pro 2, the picker is the row itself, no screen of its own). Past
-// every slot + 1 (max 25), below the Watch 3 Pro's stock-row codes (LAUNCH_STOCK_WP3 from 0x1E); unused on WP2.
-pub const ICON_TYPE_TAP: u8 = 0x1D;
-const _: () = assert!(ICON_TYPE_TAP > SLOTS_MAX + 1 && ICON_TYPE_TAP < LAUNCH_STOCK_WP3);
 // StubRam.launch (stub 43): LAUNCH_STOCK + i stands for stock app i (0..24) where an app has its slot + 1; only with
 // LAUNCH_BACK | LAUNCH_SHEET, a long press on its row. Past every slot + 1, before the codes above
 pub const LAUNCH_STOCK: u8 = 0x20;
 const _: () = assert!(LAUNCH_STOCK > SLOTS_MAX && LAUNCH_STOCK + crate::hidden::ROWS <= LAUNCH_VIBRATION);
-// The Watch 3 Pro's 30 stock rows (stub 61): LAUNCH_STOCK_WP3 + i for stock app i (0..30), only with
-// LAUNCH_BACK | LAUNCH_SHEET. 0x20 + 30 = 0x3E would hit LAUNCH_PICK (0x3E, unused on this model), so the
-// Watch 3 Pro's stock base is 0x1E: 0x1E + 30 = 0x3C = LAUNCH_VIBRATION, which this model never sets (its
-// row 29's code is 0x3B). Past every slot + 1 (max 25).
+// The same for the Watch 3 Pro's 30 stock rows (stub 70): they end before LAUNCH_VIBRATION only from here
 pub const LAUNCH_STOCK_WP3: u8 = 0x1E;
-const _: () = assert!(LAUNCH_STOCK_WP3 > SLOTS_MAX && LAUNCH_STOCK_WP3 + 30 <= LAUNCH_VIBRATION);
+const _: () = assert!(LAUNCH_STOCK_WP3 > SLOTS_MAX && LAUNCH_STOCK_WP3 + crate::hidden::ROWS_WP3 <= LAUNCH_VIBRATION);
 pub const LOADER_ABI_MINOR: u16 = 3;
 // the stub's own release, bumped with every stub change that goes out by OTA. A host reads it with INFO for
 // STUB_SLOT (docs/abi-1.4.md, "Stub version"): the watch reports 1.0.0.73 whatever app.bin it runs, so this is the
@@ -144,14 +136,27 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 60 = Ember on the Watch Pro 2: the app list and Grid icons picked in Settings > Icon type (fw/icons/mine
 //      after Hugeicons, fw/icons/apps after figOS's, or the stock's; StubRam.icon_type), read with the accent
 //      in accent.rs `load`; no file = figOS's, as before. No new hook
-// 61 = Ember on the Watch 3 Pro: Exercise, AI Coach and Exercise Records are back (their .ajs videos stay out of
-//      res_e, as on the Watch Pro 2), and hidden apps come to its list (hidden.rs with 30 rows, Settings at 28;
-//      settings.rs wp3_settings_layout, header version 0x13)
-// 62 = Ember on the Watch 3 Pro: Settings > Icon type (Accent/FMC/Stock, as on the Watch Pro 2 since stub 60):
-//      its app-list icons are mostly indexed pictures and its Grid icons decode at 160 px, both painted in the
-//      picture hook (accent.rs); a tap on the row cycles the type in the loader (ICON_TYPE_TAP). No new hook.
-//      The stub grew by the baked icon sets, so WP3_STUB_MAX is 0x38000 now (src/wp2apps/firmware.py)
-pub const STUB_VERSION: u32 = 62;
+// 62 = Ember and Cinder on the Watch Pro 2: Settings > Continuous tracking keeps the heart rate sensor on and records
+//      its raw samples (ppg.rs, TRACK_PATH, INFO of PPG_SLOT, header version 29)
+// 63 = Ember and Cinder on the Watch Pro 2: many pieces of the recording per request, and the stock's own sleep and stress
+//      records (ppg.rs `read`, proto::DAY). No new hook
+// 64 = Ember and Cinder on the Watch Pro 2: Continuous tracking brings the stock's background checks of the heart rate,
+//      SpO2 and stress with it (ppg.rs `checks`). No new hook
+// 65 = Ember and Cinder on the Watch Pro 2: today's activity, its goals and SpO2 after the sleep and stress (ppg.rs
+//      RECORDS), and a host sets the goals (proto::PpgOp::Goals). No new hook
+// 66 = FMC and Ember on the Watch Pro 2: a walk or a run the watch offers to record counts from where it began, not from
+//      the tap (walk.rs, header version 30)
+// 67 = Watch 3 Pro: a press of the crown acts at once when its double press has no shortcut, not after the stock's 350 ms
+//      (firmwares/fmc/wp3-stub fastcrown.rs, its header version 5, Ember's 0x13); the Watch Pro 2 never waited
+// 68 = every firmware: a notification's typographic quotes, dashes and spaces become plain ones, and what the stock fonts
+//      have no picture for goes (msg.rs, wp2_core::emoji::sanitize_notification). Watch 3 Pro: the fixes of 34
+//      (firmwares/fmc/wp3-stub msg.rs, its header version 6, Ember's 0x14)
+// 69 = Cinder, Ember: a sliding screen is cut to its circle once, into a copy with an alpha that the display engine
+//      blends (fx.rs `cut`), not in each frame; no new hook
+// 70 = Ember on the Watch 3 Pro: Exercise, AI Coach and Exercise Records are back (their .ajs videos stay out of res_e, as
+//      on the Watch Pro 2), hidden apps and Settings > Icon type come to it (settings.rs, its header version 0x15; needs
+//      loader 13), and the accent reaches the pairing popup and the indexed pictures (accent.rs)
+pub const STUB_VERSION: u32 = 70;
 pub const STUB_HIDE_APPS: u32 = 48;
 
 /// This stub has StubRam::volume (in 38 the byte is not cleared).
@@ -174,6 +179,8 @@ pub const SHELL_SIZE: u32 = 0x40_0000;
 pub const WASM_SLOT: u8 = 0xFB;
 // /NAND2:, a FAT volume in res_e (stub nand2.rs): INFO of this slot answers its state (StubRam::volume)
 pub const VOLUME_SLOT: u8 = 0xFA;
+// the pulse recorder (stub ppg.rs): INFO of this slot with an op (proto::PpgOp); BadRequest without it
+pub const PPG_SLOT: u8 = 0xF9;
 pub const STUB_RAM: u32 = 0x3871_EEC0;
 pub const STUB_RAM_SIZE: u32 = 0x1000;
 /// StubRam.magic, "S2PW"
@@ -182,6 +189,8 @@ pub const STUB_MAGIC: u32 = 0x5750_3253;
 /// power state, the stack's struct _bt_gatt_ccc (bat.rs; zeroed at boot)
 pub const BAS_CCC_SIZE: u32 = 0x38;
 pub const BAS_CCC: u32 = STUB_RAM + STUB_RAM_SIZE - BAS_CCC_SIZE;
+/// stub 62: continuous tracking's block (fw/wp2-stub/src/ppg.rs), 0 = off; zeroed at boot
+pub const PPG_REC: u32 = BAS_CCC - 4;
 // stub 11: 128 KiB. A budget, not a reserve: the stub allocates exactly the image from ResFbHeap, and only while the
 // loader's view is open. Stubs up to 10 take 64 KiB and refuse a bigger loader (END Invalid).
 pub const LOADER_SIZE: u32 = 0x2_0000;
@@ -270,6 +279,9 @@ pub const ICONS_FMC: u8 = 0;
 pub const ICONS_ACCENT: u8 = 1;
 pub const ICONS_STOCK: u8 = 2;
 pub const ICONS_PATH: &[u8] = b"/NAND:/wp2apps/icons.cfg\0";
+
+// stub 62: continuous tracking (fw/wp2-stub/src/ppg.rs), one byte, 1 = on, no file = off
+pub const TRACK_PATH: &[u8] = b"/NAND:/wp2apps/track.cfg\0";
 
 /// The name Settings shows for an icon type; anything past ICONS_STOCK reads as the default (ICONS_FMC).
 pub fn icon_type_name(t: u8) -> &'static [u8] {
@@ -419,6 +431,7 @@ pub struct StubRam {
     pub activity_menu: u32,
     pub open_state: u8,
     pub open_ready: u8,
+    // since stub 66, in the unused new view's place: where walk.rs has its block, in 128 bytes from 0x38000000, 0 = nowhere
     pub open_new: u16,
     // since stub 54, in open_under's place (stub 19): "Custom" of Haptic, read at boot (fw/wp2-stub/src/vibration.rs),
     // written by the loader's screen

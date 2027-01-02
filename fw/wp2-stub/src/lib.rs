@@ -24,6 +24,7 @@ pub mod music_widget;
 pub mod notes;
 pub mod nand2;
 pub mod ongoing;
+pub mod ppg;
 pub mod fx;
 pub mod scrollbar;
 pub mod settings;
@@ -33,6 +34,7 @@ pub mod swipe;
 pub mod update;
 pub mod vibration;
 pub mod view;
+pub mod walk;
 pub mod wfguard;
 pub mod wfimg;
 pub mod wfproc;
@@ -169,6 +171,17 @@ pub struct StubHeader {
     /// version 28: replaces the `bl` of the heart rate's driver at every frame of its sensor (0x101050E4, heart.rs); None
     /// keeps the stock's
     pub heart: Option<extern "C" fn(u32, u32)>,
+    /// version 29: replaces the `bl`s of the heart rate driver's step (0x10104C2E, 0x10104D96): continuous tracking (ppg.rs);
+    /// None keeps the stock's, has no row in Settings and refuses a host's requests
+    pub ppg: Option<extern "C" fn(u32, *const u8, u32, *const u8, u32) -> u32>,
+    /// version 30: a walk the watch noticed counts from its beginning (walk.rs): every result of the step counter
+    /// (0x100E2F8E), the sport picked on the offer (0x1006C93A), the workout's start (0x100771F8), its numbers
+    /// (0x100E2FB4) and its end (0x100C9348, 0x100C8BCA); all None keep the stock's
+    pub walk_steps: Option<extern "C" fn() -> u32>,
+    pub walk_pick: Option<extern "C" fn(u32) -> u32>,
+    pub walk_start: Option<extern "C" fn(u32, u32)>,
+    pub walk_result: Option<extern "C" fn(*mut u8)>,
+    pub walk_save: Option<extern "C" fn(*mut u8)>,
 }
 
 /// Where link.ld puts `.header`.
@@ -179,12 +192,17 @@ pub fn header_rom() -> *const u32 {
     (HEADER_AT + core::mem::offset_of!(StubHeader, emoji_rom)) as *const u32
 }
 
+/// This firmware has continuous tracking (ppg.rs).
+pub fn has_ppg() -> bool {
+    unsafe { core::ptr::read_volatile((HEADER_AT + core::mem::offset_of!(StubHeader, ppg)) as *const u32) != 0 }
+}
+
 unsafe impl Sync for StubHeader {}
 
 /// The stock set of hooks; `wp2apps firmware` reads the header back (src/wp2apps/firmware.py, add_stub).
 pub const HEADER: StubHeader = StubHeader {
     magic: *b"WP2S",
-    version: 28,
+    version: 30,
     boot: wp2_boot,
     ble: ble::wp2_ble_default,
     view_proc: view::wp2_view_proc,
@@ -250,6 +268,12 @@ pub const HEADER: StubHeader = StubHeader {
     charge: None,
     face_color: None,
     heart: Some(heart::wp2_heart),
+    ppg: None,
+    walk_steps: Some(walk::wp2_walk_steps),
+    walk_pick: Some(walk::wp2_walk_pick),
+    walk_start: Some(walk::wp2_walk_start),
+    walk_result: Some(walk::wp2_walk_result),
+    walk_save: Some(walk::wp2_walk_save),
 };
 
 // Replaces `bl 0x10146AA4` (ResFbHeap init, 4 of its 8 arguments on the stack) at 0x101884FA.
@@ -269,6 +293,7 @@ extern "C" fn wp2_boot_c() {
     let ram = stub_ram();
     unsafe { core::ptr::write_bytes(ram as *mut StubRam, 0, 1) };
     unsafe { core::ptr::write_bytes(wp2_core::layout::BAS_CCC as *mut u8, 0, wp2_core::layout::BAS_CCC_SIZE as usize) };
+    unsafe { (wp2_core::layout::PPG_REC as *mut u32).write_volatile(0) };
     ram.magic = wp2_core::layout::STUB_MAGIC;
     ram.running_slot = 0xFF;
     ram.face_app = wp2_core::layout::NO_FACE;

@@ -103,6 +103,32 @@ impl<'a> Rom<'a> {
     }
 }
 
+/// Notification text for the stock fonts, into `dst`: whole UTF-8 characters only, NUL-terminated, zeros to the end.
+/// Bytes that are not UTF-8 (a character the phone cut in half) are left out, the text goes on after them. Variation
+/// selectors, zero-width characters, the keycap combiner and skin tones, which the fonts draw as boxes, go too;
+/// typographic quotes, dashes, the ellipsis and wide or narrow spaces become ASCII. Returns the length without the NUL.
+pub fn sanitize_notification(dst: &mut [u8], src: &[u8]) -> usize {
+    let Some(max) = dst.len().checked_sub(1) else { return 0 };
+    let mut out = 0;
+    let mut enc = [0u8; 4];
+    for c in src.utf8_chunks().flat_map(|chunk| chunk.valid().chars()) {
+        let text: &str = match c as u32 {
+            0xFE0E | 0xFE0F | 0x200B..=0x200F | 0x2060 | 0xFEFF | 0x20E3 | 0x1F3FB..=0x1F3FF => continue,
+            0x2018..=0x201B | 0x2032 | 0xFF07 => "'",
+            0x201C..=0x201F | 0x2033 | 0xFF02 => "\"",
+            0x2012..=0x2015 | 0x2212 => "-",
+            0x2026 => "...",
+            0x00A0 | 0x2002..=0x200A | 0x202F | 0x205F | 0x3000 => " ",
+            _ => c.encode_utf8(&mut enc),
+        };
+        let Some(to) = dst[..max].get_mut(out..out + text.len()) else { break };
+        to.copy_from_slice(text.as_bytes());
+        out += text.len();
+    }
+    dst[out..].fill(0);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +216,28 @@ mod tests {
         let r = Rom::parse(&short).unwrap();
         let mut out = vec![0xEE; GLYPH as usize];
         assert_eq!(r.read(32, &mut out), GLYPH as usize);
+    }
+
+    #[test]
+    fn sanitize_notification_normalizes_quotes_strips_tofu_and_truncates_utf8() {
+        let mut buf = [0xAAu8; 64];
+        let src = "violet\u{2019}s \u{201C}hi\u{201D}\u{2026} \u{1F44D}\u{1F3FB}\u{200D}\u{FE0F}!".as_bytes();
+        let n = sanitize_notification(&mut buf, src);
+        assert_eq!(&buf[..n], "violet's \"hi\"... \u{1F44D}!".as_bytes());
+        assert!(buf[n..].iter().all(|&b| b == 0));
+
+        // Truncate right before a 4-byte emoji that would split the output boundary.
+        let mut small = [0xAAu8; 8];
+        let n2 = sanitize_notification(&mut small, "hello\u{1F602}!".as_bytes());
+        assert_eq!(&small[..n2], b"hello");
+        assert!(small[n2..].iter().all(|&b| b == 0));
+
+        // a character cut in half, at the end and in the middle: only its bytes go
+        let whole = "да \u{1F602}".as_bytes();
+        let n = sanitize_notification(&mut buf, &whole[..whole.len() - 1]);
+        assert_eq!(&buf[..n], "да ".as_bytes());
+        let n = sanitize_notification(&mut buf, b"a\xD0 b\xFF\x80c");
+        assert_eq!(&buf[..n], b"a bc");
+        assert_eq!(sanitize_notification(&mut [], b"a"), 0);
     }
 }

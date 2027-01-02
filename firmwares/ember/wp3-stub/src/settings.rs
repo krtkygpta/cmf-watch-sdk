@@ -1,9 +1,9 @@
 //! "Hidden apps" and "Icon type" in the stock Settings list of the Watch 3 Pro (setlist_view 0x44): a 16th
 //! and a 17th row below the stock 15, built as they are, with the hidden count and the current icon type as
 //! their subtitles. A tap on the first opens the loader's hidden list (StubRam.launch = LAUNCH_HIDDEN, view
-//! 0x147, stub 61), which pops back here; the subtitle is fresh then. A tap on the second cycles the icon
-//! type (stub 62), writes it to ICONS_PATH and updates its subtitle in place: the new icons arrive with the
-//! next decodes, as on the Watch Pro 2.
+//! 0x147), which pops back here; the subtitle is fresh then. A tap on the second steps to the next icon type,
+//! writes it to ICONS_PATH and changes its subtitle in place: the new icons arrive with the next decodes, as
+//! on the Watch Pro 2.
 //! `wp2apps firmware` points the layout word of setlist_view's descriptor (0x1021E25C, its layout at +0xC)
 //! at `wp3_settings_layout` (docs/recon.md "Watch 3 Pro: settings").
 //!
@@ -15,18 +15,24 @@
 
 use core::mem::transmute;
 use wp2_core::hidden::{count_text, MOST_WP3};
-use wp2_core::layout::{ICON_TYPE_TAP, ICONS_STOCK, LAUNCH_HIDDEN};
+use wp2_core::layout::{ICONS_PATH, ICONS_STOCK, LAUNCH_HIDDEN};
 use wp2_core::model::WP3 as M;
 
-const STOCK_LAYOUT: usize = M.settings_layout.unwrap() as usize & !1;
+const STOCK_LAYOUT: usize = M.settings_layout.unwrap() as usize;
 const SIMPLE_IMG_CREATE: usize = M.simple_img_create as usize;
 const SIMPLE_IMG_SET_SRC: usize = M.simple_img_set_src as usize;
 const OBJ_ADD_FLAG: usize = M.lv_obj_add_flag as usize;
 const OBJ_ADD_EVENT_CB: usize = M.lv_obj_add_event_cb as usize;
 const OBJ_ALIGN_TO: usize = M.lv_obj_align_to as usize;
-const EVENT_GET_USER_DATA: usize = M.lv_event_get_user_data as usize;
+// the row, as the stock's callback asks (the target is the label or the icon under the finger)
+const EVENT_GET_CURRENT_TARGET: usize = 0x101E_37C3;
+const OBJ_GET_CHILD: usize = M.lv_obj_get_child as usize;
 // (row, icon, title, subtitle, view data): the stock row's icon, title and subtitle labels
 const ROW_FILL: usize = 0x101C_F2E7;
+// (label, text record), as the row's builder calls it
+const LABEL_TEXT: usize = 0x1004_2C29;
+// a row's children: the icon, the title, the subtitle
+const SUBTITLE: i32 = 2;
 const OPEN_VIEW: usize = M.view_open as usize;
 const LOADER_VIEW: u32 = M.menu_view;
 
@@ -93,16 +99,15 @@ pub extern "C" fn wp3_settings_layout(view: *mut u8) -> i32 {
         return rc;
     }
     let last = unsafe { *(data.add(ROWS + 4 * (COUNT - 1)) as *const *mut u8) };
-    let n = wp2_core::hidden::read().count_ones() as usize;
-    let hidden = add_row(data, last, APP_VIEW, &HIDDEN_TITLE, &HIDDEN_COUNT[n.min(MOST_WP3)], LAUNCH_HIDDEN);
-    let t = crate::stock::stub_ram().icon_type.min(ICONS_STOCK) as usize;
-    add_row(data, if hidden.is_null() { last } else { hidden }, APP_VIEW, &ICON_TITLE, &ICON_TYPE[t], ICON_TYPE_TAP);
+    let n = wp2_core::hidden::read(&M).count_ones() as usize;
+    let hidden = add_row(data, last, APP_VIEW, &HIDDEN_TITLE, &HIDDEN_COUNT[n.min(MOST_WP3)], open_hidden);
+    add_row(data, if hidden.is_null() { last } else { hidden }, APP_VIEW, &ICON_TITLE, icon_type(), next_icons);
     rc
 }
 
-/// A row below `prev` with stock row `icon`'s icon; a tap opens the loader with `launch`. NULL when it was not made.
-fn add_row(data: *mut u8, prev: *mut u8, icon: usize, title: &'static TextRec, subtitle: &'static TextRec, launch: u8)
-    -> *mut u8 {
+/// A row below `prev` with stock row `icon`'s icon; `tap` is its CLICKED callback. NULL when it was not made.
+fn add_row(data: *mut u8, prev: *mut u8, icon: usize, title: &'static TextRec, subtitle: &'static TextRec,
+           tap: extern "C" fn(*mut u8)) -> *mut u8 {
     let cont = unsafe { *(data.add(CONT) as *const *mut u8) };
     if cont.is_null() || prev.is_null() {
         return core::ptr::null_mut();
@@ -112,8 +117,8 @@ fn add_row(data: *mut u8, prev: *mut u8, icon: usize, title: &'static TextRec, s
         return row;
     }
     stock!(OBJ_ADD_FLAG, fn(*mut u8, u32) -> ())(row, CLICKABLE);
-    stock!(OBJ_ADD_EVENT_CB, fn(*mut u8, extern "C" fn(*mut u8), u32, *mut u8) -> *mut u8)(row, clicked, CLICKED,
-                                                                                         usize::from(launch) as *mut u8);
+    stock!(OBJ_ADD_EVENT_CB, fn(*mut u8, extern "C" fn(*mut u8), u32, *mut u8) -> *mut u8)(row, tap, CLICKED,
+                                                                                         core::ptr::null_mut());
     stock!(SIMPLE_IMG_SET_SRC, fn(*mut u8, *mut u8) -> ())(row, unsafe { data.add(ROW_BG) });
     stock!(OBJ_ALIGN_TO, fn(*mut u8, *mut u8, u32, i32, i32) -> ())(row, prev, OUT_BOTTOM_LEFT, 0, GAP);
     stock!(ROW_FILL, fn(*mut u8, *const u8, *const TextRec, *const TextRec, *mut u8) -> ())(
@@ -121,7 +126,22 @@ fn add_row(data: *mut u8, prev: *mut u8, icon: usize, title: &'static TextRec, s
     row
 }
 
-extern "C" fn clicked(e: *mut u8) {
-    crate::stock::stub_ram().launch = stock!(EVENT_GET_USER_DATA, fn(*mut u8) -> *mut u8)(e) as usize as u8;
+extern "C" fn open_hidden(_e: *mut u8) {
+    crate::stock::stub_ram().launch = LAUNCH_HIDDEN;
     stock!(OPEN_VIEW, fn(u32, u32) -> i32)(LOADER_VIEW, 0);
+}
+
+fn icon_type() -> &'static TextRec {
+    &ICON_TYPE[usize::from(crate::accent::icon_type().min(ICONS_STOCK))]
+}
+
+extern "C" fn next_icons(e: *mut u8) {
+    let next = (crate::accent::icon_type() + 1) % (ICONS_STOCK + 1);
+    crate::stock::stub_ram().icon_type = next;
+    crate::stock::write_file(ICONS_PATH, &[next]);
+    let row = stock!(EVENT_GET_CURRENT_TARGET, fn(*mut u8) -> *mut u8)(e);
+    let label = stock!(OBJ_GET_CHILD, fn(*mut u8, i32) -> *mut u8)(row, SUBTITLE);
+    if !label.is_null() {
+        stock!(LABEL_TEXT, fn(*mut u8, *const TextRec) -> ())(label, icon_type());
+    }
 }

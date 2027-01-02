@@ -7,6 +7,7 @@ use wp2_core::heap::{self, RES};
 use crate::SLOTS;
 use wp2_core::hidden;
 use wp2_core::layout::{slot_path, stub_ram, LAUNCH_BACK, LAUNCH_SHEET, LAUNCH_STOCK};
+use wp2_core::model::WP2;
 use wp2_core::load::sync_psram;
 use wp2_core::pkg::{check_slot, icon_ok, parse_header, HEADER_SIZE, ICON_DESC};
 
@@ -171,7 +172,7 @@ pub fn app_rows(data: *mut u8, keep: &[u8]) {
         return;
     }
     let mut first: Obj = core::ptr::null_mut();
-    let hide = hidden::read();
+    let hide = hidden::read(&WP2);
     for slot in slots(hide) {
         if let Some(row) = app_row(cont, data, slot) {
             first = if first.is_null() { row } else { first };
@@ -217,17 +218,17 @@ fn long_press(obj: Obj, slot: u8) {
 
 /// The stock rows that show: in `keep` and not hidden by the user (`hide`: hidden::read).
 fn shown(keep: &[u8], hide: u64) -> impl Fn(u8) -> bool + '_ {
-    move |i| keep.contains(&i) && !hidden::is_hidden(hide, i)
+    move |i| keep.contains(&i) && !hidden::is_hidden(&WP2, hide, i)
 }
 
 /// The app slots whose app, if there is one, shows.
 fn slots(hide: u64) -> impl Iterator<Item = u8> {
-    (0..SLOTS).filter(move |&s| !hidden::is_hidden(hide, hidden::slot(s)))
+    (0..SLOTS).filter(move |&s| !hidden::is_hidden(&WP2, hide, hidden::slot(s)))
 }
 
 /// A long press on a stock row or icon: the loader's sheet with "Hide"
 fn stock_long_press(obj: Obj, i: u8) {
-    if hidden::can_hide(i) {
+    if hidden::can_hide(&WP2, i) {
         long_press(obj, LAUNCH_STOCK - 1 + i);
     }
 }
@@ -324,7 +325,7 @@ pub fn grid_apps(data: *mut u8, keep: &[u8]) {
     let cont = grid_container(data);
     let mut ours: [Obj; SLOTS as usize] = [core::ptr::null_mut(); SLOTS as usize];
     let mut n = 0;
-    let hide = hidden::read();
+    let hide = hidden::read(&WP2);
     for slot in slots(hide) {
         if let Some(img) = app_icon(slot).and_then(|(block, dsc, _)| grid_icon(cont, block, dsc, open_app, app_user(slot))) {
             long_press(img, slot);

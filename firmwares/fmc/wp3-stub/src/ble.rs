@@ -280,7 +280,7 @@ fn handle(ram: &mut StubRam, c2: u16, payload: &[u8], out: &mut [u8; MAX_REPLY])
         }
         Ok(Request::Push { slot, kind, data }) => push(ram, slot, kind, data, out),
         // no /NAND2: for apps on this model
-        Ok(Request::Volume) => status(out, Status::BadRequest),
+        Ok(Request::Volume | Request::Ppg(_)) => status(out, Status::BadRequest),
     }
 }
 
@@ -344,6 +344,7 @@ fn drop_data(slot: u8) {
     fs::unlink(&data_path(slot, true));
     fs::unlink(&widget_path(slot));
     fs::unlink(&blob_path(slot));
+    wp2_core::hidden::set(&M, wp2_core::hidden::slot(slot), false);
 }
 
 fn info(slot: u8, out: &mut [u8; MAX_REPLY]) -> usize {

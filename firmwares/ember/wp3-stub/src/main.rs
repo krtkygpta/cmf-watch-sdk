@@ -53,7 +53,7 @@ struct Ember {
     music: extern "C" fn(u32, u32, *mut c_void) -> i32,
     /// a step to another color in the face editor (header version 0x12)
     face_color: extern "C" fn(*mut u8, *mut u8, u32),
-    /// setlist_view's layout with the "Hidden apps" row (header version 0x13)
+    /// setlist_view's layout with the "Hidden apps" and "Icon type" rows (header version 0x15)
     settings: extern "C" fn(*mut u8) -> i32,
 }
 unsafe impl Sync for Ember {}
@@ -61,7 +61,7 @@ unsafe impl Sync for Ember {}
 #[used]
 #[unsafe(link_section = ".header")]
 static HEADER: Ember = Ember {
-    header: Header { version: 0x13, applist_list: list, applist_grid: grid, view_proc: loader_view, ..fmc_wp3_stub::HEADER },
+    header: Header { version: 0x15, applist_list: list, applist_grid: grid, view_proc: loader_view, ..fmc_wp3_stub::HEADER },
     shade: view_1,
     post: dots::wp2_post,
     scroll,
@@ -77,11 +77,11 @@ static HEADER: Ember = Ember {
 };
 
 extern "C" fn list(view: *mut u8) {
-    applist::app_rows_hide(view, KEEP, wp2_core::hidden::read());
+    applist::app_rows(view, KEEP, Some(wp2_core::hidden::read(&wp2_core::model::WP3)));
 }
 
 extern "C" fn grid(view: *mut u8) {
-    applist::app_grid_hide(view, KEEP, wp2_core::hidden::read());
+    applist::app_grid(view, KEEP, Some(wp2_core::hidden::read(&wp2_core::model::WP3)));
 }
 
 /// As wp2_cards_read (fw/wp2-stub/src/card.rs).

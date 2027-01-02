@@ -23,7 +23,8 @@ DELETE_Y = 406  # the row after it
 SLOT1 = b"/NAND2:/wp2apps/1.pkg"
 FIRST_Y = 180  # the first row of the loader's list
 LIST_END_Y = 340  # Settings with the app list at its end
-LAST_ROW_Y = 330  # the last row of Settings with the list at its end
+# "Hidden apps" with Settings at its end: Ember has "Icon type" below it
+HIDDEN_ROW_Y = {"ember": 157}
 
 
 @skipUnless(harness.E2E, "set WP2_E2E=1 (needs the emulator, netsimd and gdb)")
@@ -70,7 +71,7 @@ class HiddenAppsTest(unittest.TestCase):
             harness.swipe(emu, 233, 400, 233, 120, pause=0.5)
         emu.sleep(2)
         self.shot(emu, shot)
-        self.tap(emu, 233, LAST_ROW_Y)
+        self.tap(emu, 233, HIDDEN_ROW_Y.get(self.name, 330))
         self.assertEqual(harness.focused(emu), LOADER, "the row did not open the hidden apps")
         emu.keep_awake()
 

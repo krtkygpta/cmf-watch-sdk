@@ -4,12 +4,11 @@ use wp2_core::pkg::{check_slot, parse_header, HEADER_SIZE};
 // only the first 16 (`StubRam::slots`)
 pub const ROWS: usize = if cfg!(feature = "wp3") { wp2_core::model::WP3.app_slots } else { wp2_core::model::WP2.app_slots } as usize;
 
-// the most rows the list shows: "Hidden apps" has installed and stock apps (30 stock rows on the Watch 3 Pro)
-pub const LIST: usize = if cfg!(feature = "wp3") { ROWS + 30 } else { ROWS + wp2_core::hidden::ROWS as usize };
+// the most rows the list shows: "Hidden apps" has installed and stock apps
+pub const LIST: usize = ROWS + STOCK_ROWS as usize;
 
-/// This model's stock rows and its Settings row (hidden.rs): 25/24 on the Watch Pro 2, 30/28 on the Watch 3 Pro.
-pub const STOCK_ROWS: u8 = if cfg!(feature = "wp3") { 30 } else { wp2_core::hidden::ROWS };
-pub const SETTINGS_ROW: u8 = if cfg!(feature = "wp3") { 28 } else { wp2_core::hidden::SETTINGS };
+/// This model's stock rows (hidden.rs)
+pub const STOCK_ROWS: u8 = if cfg!(feature = "wp3") { wp2_core::hidden::ROWS_WP3 } else { wp2_core::hidden::ROWS };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entry {
@@ -23,8 +22,8 @@ pub struct Entry {
 }
 
 // a stock app's Entry (stub 43, `lv::stock_apps`): this + its row in the stock list in place of a slot, so slot + 1 is the
-// stub's launch code as for an app. The Watch 3 Pro's stock base differs (layout::LAUNCH_STOCK_WP3, stub 49).
-pub const STOCK_SLOT: u8 = if cfg!(feature = "wp3") {
+// stub's launch code as for an app. The Watch 3 Pro has its own codes (layout::LAUNCH_STOCK_WP3).
+const STOCK_SLOT: u8 = if cfg!(feature = "wp3") {
     wp2_core::layout::LAUNCH_STOCK_WP3 - 1
 } else {
     wp2_core::layout::LAUNCH_STOCK - 1
@@ -353,6 +352,7 @@ pub mod lv {
     // letter circle of an app without an icon: #52555A, lighter than the row
     const LETTER_BG: u32 = 0x52AB;
     const CF_TRUE_COLOR_ALPHA: u32 = 5;
+    const CF_INDEXED_8BIT: u32 = 10;
     // [64 B like the stock resource-cache header][pixels, 64-byte aligned]: the emulator's GPU model reads
     // RGB565+A8 only behind that header, the hardware ignores it (applist-style, docs/recon.md)
     const HEAD: usize = 64;
@@ -459,6 +459,20 @@ pub mod lv {
                 if img[0] == CF_TRUE_COLOR_ALPHA | ICON_SIDE << 10 | ICON_SIDE << 21 && img[2] != 0 {
                     icon = icon_block(|px| {
                         unsafe { core::ptr::copy_nonoverlapping(img[2] as *const u8, px.as_mut_ptr(), px.len()) };
+                        true
+                    });
+                }
+                if cfg!(feature = "wp3") && img[0] == CF_INDEXED_8BIT | ICON_SIDE << 10 | ICON_SIDE << 21 && img[2] != 0 {
+                    // most of them there
+                    icon = icon_block(|px| {
+                        const PALETTE: usize = wp2_core::accent::INDEXED_PALETTE;
+                        let data = unsafe { core::slice::from_raw_parts(img[2] as *const u8, PALETTE + px.len() / 3) };
+                        for (p, &i) in px.chunks_exact_mut(3).zip(&data[PALETTE..]) {
+                            let [b, g, r, a] = [0, 1, 2, 3].map(|k| data[4 * usize::from(i) + k]);
+                            let rgb = u16::from(r >> 3) << 11 | u16::from(g >> 2) << 5 | u16::from(b >> 3);
+                            p[..2].copy_from_slice(&rgb.to_le_bytes());
+                            p[2] = a;
+                        }
                         true
                     });
                 }

@@ -52,7 +52,7 @@ nand2 = true
 
 # The Watch 3 Pro: the same quick settings, scroll bar, page dots, slot frame, accent and fonts on the FMC stub, and the
 # same deleted apps, but the Recorder stays: an app has no files there. Exercise, AI Coach and Exercise Records stay
-# too (stub 61; their .ajs videos stay out of res_e). No nand2: this watch has 31 MB for apps (docs/firmwares.md "Ember").
+# too (stub 70; their .ajs videos stay out of res_e). No nand2: this watch has 31 MB for apps (docs/firmwares.md "Ember").
 [wp3]
 stub = "ember-wp3-stub"  # firmwares/ember/wp3-stub
 drop_views = [

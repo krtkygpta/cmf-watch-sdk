@@ -174,23 +174,6 @@ mod view {
                 let m = st();
                 m.scr = scr;
                 let launch = crate::plat::stub_ram().launch;
-                // a tap on the Watch 3 Pro's "Icon type" Settings row (stub 62): cycle the type, save it, and
-                // pop straight back (the row itself is the picker; on the Watch Pro 2 the row opens a screen)
-                if launch == wp2_core::layout::ICON_TYPE_TAP {
-                    use crate::plat::fs;
-                    use wp2_core::layout::{DIR, ICONS_PATH, ICONS_STOCK};
-                    let ram = crate::plat::stub_ram();
-                    let next = (ram.icon_type.min(ICONS_STOCK) + 1) % (ICONS_STOCK + 1);
-                    ram.icon_type = next;
-                    fs::mkdir(DIR); // a new watch has none before its first app
-                    let mut f: fs::File = [0; 0x2C];
-                    if fs::open(&mut f, ICONS_PATH, fs::WRITE | fs::CREATE) >= 0 {
-                        fs::write(&mut f, &[next]);
-                        fs::close(&mut f);
-                    }
-                    back_later();
-                    return 0;
-                }
                 m.pick = launch == wp2_core::layout::LAUNCH_PICK;
                 m.hidden = launch == wp2_core::layout::LAUNCH_HIDDEN;
                 m.vibration = !cfg!(feature = "wp3") && launch == wp2_core::layout::LAUNCH_VIBRATION;
@@ -283,14 +266,13 @@ mod view {
             #[cfg(not(feature = "wp3"))]
             use wp2_core::layout::LAUNCH_STOCK as STOCK_BASE;
             if launch == LAUNCH_HIDDEN {
-                let hide = hidden::read();
+                let hide = hidden::read(crate::plat::HEAP_MODEL);
                 let mut rows = menu::scan((hide >> hidden::slot(0)) as u32);
                 menu::lv::stock_apps(hide as u32, &mut rows);
                 return rows;
             }
             let row = (launch & !(LAUNCH_BACK | LAUNCH_SHEET)).wrapping_sub(STOCK_BASE);
-            if launch & LAUNCH_SHEET != 0 && row < menu::STOCK_ROWS
-                && hidden::can_hide_m(row, menu::STOCK_ROWS, menu::SETTINGS_ROW) {
+            if launch & LAUNCH_SHEET != 0 && row < menu::STOCK_ROWS && hidden::can_hide(crate::plat::HEAP_MODEL, row) {
                 let mut rows = [None; menu::LIST];
                 menu::lv::stock_apps(1 << row, &mut rows);
                 return rows;
@@ -298,6 +280,16 @@ mod view {
         }
         let _ = launch;
         menu::scan(u32::MAX)
+    }
+
+    // whether the stub's app list leaves the hidden ones out. On the Watch 3 Pro that is Ember, known by the row
+    // it has in Settings (FMC's list has app rows there too, but shows them all)
+    fn can_hide() -> bool {
+        let m = crate::plat::HEAP_MODEL;
+        match (m.settings_desc, m.settings_layout) {
+            (Some(desc), Some(stock)) => unsafe { ((desc + 0xC) as *const u32).read_volatile() != stock },
+            _ => crate::plat::stub_ram().version() >= wp2_core::layout::STUB_HIDE_APPS,
+        }
     }
 
     fn show_app(on: bool) {
@@ -632,7 +624,7 @@ mod view {
             n += 1;
         }
         // only over the stock list (or from Settings): a firmware whose list has no app rows has nothing to hide them from
-        if (m.sheet_back || m.hidden) && crate::plat::stub_ram().version() >= wp2_core::layout::STUB_HIDE_APPS {
+        if (m.sheet_back || m.hidden) && can_hide() {
             b[n] = hide;
             n += 1;
         }
@@ -722,7 +714,7 @@ mod view {
                 return set_face((face_slot() != Some(entry.slot)).then_some(entry.slot));
             }
             ASK_HIDE | ASK_SHOW => {
-                wp2_core::hidden::set_m(entry.hide_bit(), answer == ASK_HIDE, menu::STOCK_ROWS, menu::SETTINGS_ROW);
+                wp2_core::hidden::set(crate::plat::HEAP_MODEL, entry.hide_bit(), answer == ASK_HIDE);
                 if m.hidden {
                     rebuild(m, layout::LAUNCH_HIDDEN);
                 }
@@ -746,7 +738,7 @@ mod view {
         fs::unlink(&layout::blob_path(entry.slot));
         #[cfg(not(feature = "wp3"))]
         crate::alarm::set(entry.slot, 0);
-        wp2_core::hidden::set_m(entry.hide_bit(), false, menu::STOCK_ROWS, menu::SETTINGS_ROW);
+        wp2_core::hidden::set(crate::plat::HEAP_MODEL, entry.hide_bit(), false);
         if face_slot() == Some(entry.slot) {
             set_face(None);
         }
