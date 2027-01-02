@@ -148,7 +148,9 @@ pub const LOADER_ABI_MINOR: u16 = 3;
 // 68 = every firmware: a notification's typographic quotes, dashes and spaces become plain ones, and what the stock fonts
 //      have no picture for goes (msg.rs, wp2_core::emoji::sanitize_notification). Watch 3 Pro: the fixes of 34
 //      (firmwares/fmc/wp3-stub msg.rs, its header version 6, Ember's 0x14)
-pub const STUB_VERSION: u32 = 68;
+// 69 = Cinder, Ember: a sliding screen is cut to its circle once, into a copy with an alpha that the display engine
+//      blends (fx.rs `cut`), not in each frame; no new hook
+pub const STUB_VERSION: u32 = 69;
 pub const STUB_HIDE_APPS: u32 = 48;
 
 /// This stub has StubRam::volume (in 38 the byte is not cleared).
